@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Токены темы: светлые значения на :root, тёмные — по data-theme (по умолчанию тёмная). */
+:root {
+  color-scheme: light;
+  --bg: 244 246 249;
+  --panel: 255 255 255;
+  --panel2: 240 242 246;
+  --line: 223 227 233;
+  --fg: 17 24 39;
+  --muted: 96 106 122;
+  --accent: 37 99 235;
+  --up: 22 150 70;
+  --down: 214 40 40;
+  --warn: 180 120 0;
+  --info: 2 132 199;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --grid: #e5e7eb;
+  --axis: #6b7280;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: 11 14 20; --panel: 18 22 30; --panel2: 25 30 40; --line: 39 46 59;
+    --fg: 226 232 240; --muted: 140 150 168; --accent: 77 141 245;
+    --up: 34 197 94; --down: 244 80 80; --warn: 234 179 8; --info: 56 189 248;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --grid: #232a36; --axis: #8b95a5;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: 11 14 20; --panel: 18 22 30; --panel2: 25 30 40; --line: 39 46 59;
+  --fg: 226 232 240; --muted: 140 150 168; --accent: 77 141 245;
+  --up: 34 197 94; --down: 244 80 80; --warn: 234 179 8; --info: 56 189 248;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --grid: #232a36; --axis: #8b95a5;
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: rgb(var(--bg));
+  color: rgb(var(--fg));
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+.num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
+
+@layer components {
+  .panel { @apply bg-panel border border-line rounded-lg; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 h-8 text-[13px] font-medium border border-line bg-panel2 text-fg hover:border-muted/60 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap; }
+  .btn-primary { @apply bg-accent border-accent text-white hover:brightness-110 hover:border-accent; }
+  .btn-danger { @apply text-down border-down/40 hover:border-down bg-transparent; }
+  .btn-ghost { @apply bg-transparent border-transparent hover:bg-panel2 hover:border-line; }
+  .btn-sm { @apply h-7 px-2 text-xs; }
+  .inp { @apply h-8 w-full rounded-md border border-line bg-panel2 px-2.5 text-[13px] text-fg placeholder:text-muted/70 outline-none focus:border-accent focus:ring-1 focus:ring-accent/40; }
+  .inp-err { @apply border-down focus:border-down focus:ring-down/40; }
+  .lbl { @apply text-2xs uppercase tracking-wide text-muted font-medium; }
+  .tbl { @apply w-full text-[12.5px] border-collapse; }
+  :where(.tbl) th { @apply text-left font-medium text-muted text-2xs uppercase tracking-wide px-2 py-2 border-b border-line whitespace-nowrap bg-panel sticky top-0 z-10 select-none; }
+  :where(.tbl) td { @apply px-2 py-1.5 border-b border-line/60 whitespace-nowrap; }
+  :where(.tbl) tbody tr:hover td { @apply bg-panel2/60; }
+  .chip { @apply inline-flex items-center gap-1 rounded px-1.5 h-5 text-2xs font-semibold tracking-wide; }
+}
+
+/* Recharts в стиле токенов */
+.recharts-cartesian-grid line { stroke: var(--grid); }
+.recharts-text { fill: var(--axis); font-size: 11px; }
+.recharts-cartesian-axis-line, .recharts-cartesian-axis-tick-line { stroke: var(--grid); }
+.recharts-brush-texts .recharts-text { fill: var(--axis); }
+.recharts-tooltip-cursor { stroke: rgb(var(--muted)); }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* iOS Safari зумит страницу при фокусе на поле со шрифтом < 16px */
+@media (max-width: 767px) {
+  .inp, select.inp { font-size: 16px; }
+}
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
+@supports (padding: env(safe-area-inset-bottom)) {
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+}
