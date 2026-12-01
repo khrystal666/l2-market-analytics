@@ -1,4 +1,48 @@
 {
-  "version": 1,
-  "batches": []
+ "version": 1,
+ "batches": [
+  {
+   "id": "b-2026-12-02-0001-p1rd5",
+   "createdAt": 1796166160737,
+   "note": "Скриншоты рынка, сервер VERONA",
+   "observations": [
+    {
+     "id": "b-2026-12-02-0001-p1rd5-0",
+     "itemId": "itm-ancient-adena",
+     "itemName": "Ancient Adena",
+     "ts": 1796166060000,
+     "sellMin": 40,
+     "buyMax": 37,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 39,
+     "comment": "VERONA; лотов: продажа 39, скупка 3"
+    },
+    {
+     "id": "b-2026-12-02-0001-p1rd5-1",
+     "itemId": "itm-coin-of-luck-col",
+     "itemName": "Coin of Luck (COL)",
+     "ts": 1796166060000,
+     "sellMin": 1100000,
+     "buyMax": 1000000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 25,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 25, скупка 41"
+    },
+    {
+     "id": "b-2026-12-02-0001-p1rd5-2",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796166060000,
+     "sellMin": 6700000,
+     "buyMax": 6300000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 53,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 53, скупка 7"
+    }
+   ]
+  }
+ ]
 }
