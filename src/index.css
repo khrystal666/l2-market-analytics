@@ -43,6 +43,27 @@
 }
 
 html, body, #root { height: 100%; }
+/* Безопасные зоны iPhone (статус-бар, Dynamic Island, индикатор «Домой»): в режиме
+   «На экран Домой» страница занимает весь экран, поэтому контент сдвигается внутрь. */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+#root { padding: var(--sat) var(--sar) 0 var(--sal); }
+/* полоса под статус-баром всегда тёмная, чтобы белые часы iOS были читаемы и в светлой теме */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--sat);
+  background: #0b0e14;
+  z-index: 100;
+  pointer-events: none;
+}
+.safe-top { padding-top: var(--sat); }
+.safe-main { padding-bottom: calc(var(--sab) + 12px); }
 body {
   background: rgb(var(--bg));
   color: rgb(var(--fg));
@@ -86,6 +107,4 @@ body {
   .inp, select.inp { font-size: 16px; }
 }
 input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
-@supports (padding: env(safe-area-inset-bottom)) {
-  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-}
+.safe-bottom { padding-bottom: max(var(--sab), 8px); }

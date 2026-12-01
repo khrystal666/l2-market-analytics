@@ -168,7 +168,7 @@ export function ItemsPage() {
         {!list.length ? (
           <Empty title="Нет товаров по фильтру" />
         ) : (
-          <div className="max-h-[72vh] overflow-auto">
+          <div className="overflow-x-auto sm:max-h-[72vh] sm:overflow-auto">
             <table className="tbl">
               <thead>
                 <tr>
@@ -177,11 +177,14 @@ export function ItemsPage() {
                   </th>
                   <th className="w-8">★</th>
                   <th>Название</th>
-                  <th>Категория</th>
-                  <th>Грейд / ур.</th>
-                  <th className="text-right">Наблюдений</th>
-                  <th className="text-right">Последнее</th>
-                  <th>Отслеживать</th>
+                  <th title="Отслеживать (участвует во внесении цен и аналитике)">
+                    <span className="sm:hidden">Вкл.</span>
+                    <span className="hidden sm:inline">Отслеживать</span>
+                  </th>
+                  <th className="hidden md:table-cell">Категория</th>
+                  <th className="hidden md:table-cell">Грейд / ур.</th>
+                  <th className="hidden text-right sm:table-cell">Наблюдений</th>
+                  <th className="hidden text-right sm:table-cell">Последнее</th>
                   <th />
                 </tr>
               </thead>
@@ -207,29 +210,35 @@ export function ItemsPage() {
                           <Icon name="star" size={15} />
                         </button>
                       </td>
-                      <td className="max-w-[320px]">
-                        <button className="flex items-center gap-2 truncate text-left font-medium hover:text-accent" onClick={() => nav('/item/' + it.id)}>
+                      <td className="max-w-[52vw] sm:max-w-[320px]">
+                        <button className="flex max-w-full items-center gap-2 text-left font-medium hover:text-accent" onClick={() => nav('/item/' + it.id)}>
                           <ItemIcon icon={it.icon} />
-                          <span className="truncate">{it.name}</span>
+                          <span className="min-w-0">
+                            <span className="block truncate">{it.name}</span>
+                            <span className="block truncate text-2xs font-normal text-muted md:hidden">
+                              {catName.get(it.categoryId) ?? '—'}
+                              {st?.n ? ` · ${st.n} набл.` : ''}
+                            </span>
+                          </span>
                         </button>
                       </td>
-                      <td className="text-muted">{catName.get(it.categoryId) ?? '—'}</td>
-                      <td className="text-muted">
+                      <td>{it.archived ? <Badge>архив</Badge> : <Toggle checked={it.active} onChange={(v) => patch(it, { active: v })} />}</td>
+                      <td className="hidden text-muted md:table-cell">{catName.get(it.categoryId) ?? '—'}</td>
+                      <td className="hidden text-muted md:table-cell">
                         {it.grade ?? ''}
                         {it.level ? ` · ${it.level}` : ''}
                         {!it.grade && !it.level && '—'}
                       </td>
-                      <td className="num text-right">{st?.n ?? 0}</td>
-                      <td className="num text-right text-muted">{st?.last ? fmtAge(now - st.last) : '—'}</td>
-                      <td>{it.archived ? <Badge>архив</Badge> : <Toggle checked={it.active} onChange={(v) => patch(it, { active: v })} />}</td>
-                      <td className="text-right">
+                      <td className="hidden num text-right sm:table-cell">{st?.n ?? 0}</td>
+                      <td className="hidden num text-right text-muted sm:table-cell">{st?.last ? fmtAge(now - st.last) : '—'}</td>
+                      <td className="whitespace-nowrap text-right">
                         <button className="btn btn-ghost btn-sm" title="Редактировать" onClick={() => setEdit(it)}>
                           <Icon name="edit" size={14} />
                         </button>
-                        <button className="btn btn-ghost btn-sm" title={it.archived ? 'Вернуть из архива' : 'В архив'} onClick={() => patch(it, it.archived ? { archived: false } : { archived: true, active: false })}>
+                        <button className="btn btn-ghost btn-sm hidden sm:inline-flex" title={it.archived ? 'Вернуть из архива' : 'В архив'} onClick={() => patch(it, it.archived ? { archived: false } : { archived: true, active: false })}>
                           <Icon name="archive" size={14} />
                         </button>
-                        <button className="btn btn-ghost btn-sm text-down" title="Удалить" onClick={() => del([it.id])}>
+                        <button className="btn btn-ghost btn-sm hidden text-down sm:inline-flex" title="Удалить" onClick={() => del([it.id])}>
                           <Icon name="trash" size={14} />
                         </button>
                       </td>

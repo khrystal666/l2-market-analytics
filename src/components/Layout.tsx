@@ -91,7 +91,7 @@ export function Layout({ children }: { children: ReactNode }) {
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden" onClick={() => setOpen(false)}>
           <div className="absolute inset-0 bg-black/50" />
-          <aside className="absolute inset-y-0 left-0 w-64 border-r border-line bg-panel" onClick={(e) => e.stopPropagation()}>
+          <aside className="safe-top absolute inset-y-0 left-0 w-64 overflow-y-auto border-r border-line bg-panel" onClick={(e) => e.stopPropagation()}>
             <Brand />
             {nav}
           </aside>
@@ -125,7 +125,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         )}
         <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
-          <div key={loc.pathname} className="mx-auto max-w-[1600px] p-3 sm:p-4">
+          <div key={loc.pathname} className="safe-main mx-auto max-w-[1600px] p-3 sm:p-4">
             {children}
           </div>
         </main>
