@@ -622,7 +622,7 @@ function History() {
                   </td>
                   <td className="num">{fmtDateTime(o.ts, tz)}</td>
                   <td className="max-w-[240px] truncate">
-                    {names.get(o.itemId) ?? '?'} {o.demo && <Badge tone="warn">demo</Badge>}
+                    {names.get(o.itemId) ?? '?'} {o.demo && <Badge tone="warn">demo</Badge>} {o.source === 'screenshot' && <Badge tone="info">скрин</Badge>}
                   </td>
                   <td className="num text-right">{fmtPrice(o.sellMin)}</td>
                   <td className="num text-right">{fmtPrice(o.buyMax)}</td>

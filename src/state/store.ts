@@ -14,6 +14,7 @@ import { newId } from '../lib/id';
 import { generateDemo } from '../storage/demo';
 import { IndexedDbRepository, mergeSettings, requestPersistentStorage } from '../storage/indexedDb';
 import { MemoryRepository } from '../storage/memory';
+import { fetchInbox, mergeInbox } from '../storage/inbox';
 import type { CollectionName, CollectionTypes, DataRepository } from '../storage/repository';
 
 export interface Toast {
@@ -28,6 +29,8 @@ interface State extends AppData {
   persisted: boolean | null;
   /** 'memory' — IndexedDB недоступна, данные не сохраняются после закрытия страницы. */
   storageMode: 'indexeddb' | 'memory';
+  /** Состояние последней проверки партий цен со скриншотов. */
+  inbox: { checkedAt: number | null; added: number; error: string | null; busy: boolean };
   toasts: Toast[];
   init(): Promise<void>;
   toast(text: string, kind?: Toast['kind']): void;
@@ -47,6 +50,8 @@ interface State extends AppData {
   setDemoMode(on: boolean): Promise<void>;
   removeDemoData(): Promise<void>;
   resetAll(): Promise<void>;
+  /** Проверить inbox.json и добавить новые партии цен. quiet — без уведомления, если нового нет. */
+  syncInbox(quiet?: boolean): Promise<number>;
 }
 
 // Создаётся лениво: в изолированных окнах даже обращение к indexedDB может бросить исключение.
@@ -64,6 +69,7 @@ export const useStore = create<State>((set, get) => ({
   loadError: null,
   persisted: null,
   storageMode: 'indexeddb',
+  inbox: { checkedAt: null, added: 0, error: null, busy: false },
   toasts: [],
 
   async init() {
@@ -229,6 +235,36 @@ export const useStore = create<State>((set, get) => ({
         .map((i) => ({ ...i, active: false })),
     );
     await st.updateSettings({ demoMode: false, demoActivatedItems: [] });
+  },
+
+  async syncInbox(quiet = true) {
+    const st = get();
+    if (st.inbox.busy) return 0;
+    set({ inbox: { ...st.inbox, busy: true } });
+    try {
+      const file = await fetchInbox();
+      if (!file) {
+        set({ inbox: { checkedAt: Date.now(), added: 0, error: null, busy: false } });
+        return 0;
+      }
+      const cur = get();
+      const r = mergeInbox(file, cur.items, cur.observations, cur.settings.inboxProcessed, Date.now());
+      if (r.items.length) await cur.upsert('items', r.items);
+      if (r.observations.length) await cur.upsert('observations', r.observations);
+      if (r.processedBatchIds.length) await cur.updateSettings({ inboxProcessed: [...cur.settings.inboxProcessed, ...r.processedBatchIds] });
+      set({ inbox: { checkedAt: Date.now(), added: r.observations.length, error: null, busy: false } });
+      if (r.observations.length) {
+        const extra = [r.createdNames.length ? `новых товаров: ${r.createdNames.length}` : '', r.activatedNames.length ? `включено: ${r.activatedNames.join(', ')}` : '']
+          .filter(Boolean)
+          .join('; ');
+        cur.toast(`Цены со скриншотов: добавлено ${r.observations.length}${extra ? ` (${extra})` : ''}`, 'ok');
+      } else if (!quiet) cur.toast(r.processedBatchIds.length ? 'Новые партии были только дубликатами' : 'Новых цен со скриншотов нет', 'info');
+      return r.observations.length;
+    } catch (e) {
+      set({ inbox: { checkedAt: Date.now(), added: 0, error: String(e), busy: false } });
+      if (!quiet) get().toast('Не удалось проверить цены со скриншотов: ' + String(e), 'err');
+      return 0;
+    }
   },
 
   async resetAll() {

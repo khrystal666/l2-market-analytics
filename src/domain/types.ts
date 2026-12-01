@@ -56,6 +56,8 @@ export interface Observation {
   comment?: string;
   /** demo-записи никогда не смешиваются с реальными при выключенном демо-режиме. */
   demo?: boolean;
+  /** Откуда запись: ручной ввод, импорт CSV или партия со скриншотов. */
+  source?: 'manual' | 'import' | 'screenshot';
   createdAt: number;
 }
 
@@ -193,6 +195,10 @@ export interface Settings {
   lastBackupAt: number | null;
   /** Товары, активированные демо-режимом (деактивируются при его выключении). */
   demoActivatedItems: string[];
+  /** Автоматически подхватывать партии цен со скриншотов (inbox.json на сайте). */
+  inboxAutoImport: boolean;
+  /** Уже обработанные партии входящих — повторно не импортируются. */
+  inboxProcessed: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -223,6 +229,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hypothesis: { buyHour: 14, sellFrom: 3, sellTo: 4 },
   lastBackupAt: null,
   demoActivatedItems: [],
+  inboxAutoImport: true,
+  inboxProcessed: [],
 };
 
 export interface AppData {

@@ -35,9 +35,24 @@ export function App() {
   const ready = useStore((s) => s.ready);
   const loadError = useStore((s) => s.loadError);
   const init = useStore((s) => s.init);
+  const syncInbox = useStore((s) => s.syncInbox);
+  const autoInbox = useStore((s) => s.settings.inboxAutoImport);
+  const storageMode = useStore((s) => s.storageMode);
   useEffect(() => {
     init();
   }, [init]);
+  // Партии цен со скриншотов: при запуске, при возвращении в приложение и каждые 5 минут.
+  useEffect(() => {
+    if (!ready || !autoInbox || storageMode !== 'indexeddb') return;
+    syncInbox(true);
+    const onVis = () => document.visibilityState === 'visible' && syncInbox(true);
+    document.addEventListener('visibilitychange', onVis);
+    const t = window.setInterval(() => syncInbox(true), 5 * 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearInterval(t);
+    };
+  }, [ready, autoInbox, storageMode, syncInbox]);
 
   if (!ready) return <div className="flex h-full items-center justify-center text-muted">Загрузка данных…</div>;
   if (loadError)

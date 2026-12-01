@@ -159,6 +159,7 @@ export function SettingsPage() {
         </Panel>
 
         <DataPanel />
+        <InboxPanel />
         <DemoPanel />
       </div>
     </>
@@ -377,6 +378,31 @@ function DemoPanel() {
       </div>
       <p className="mt-2 text-xs text-muted">
         Демо-режим создаёт синтетические наблюдения для 11 товаров, чтобы показать работу аналитики. Они помечены как demo и никогда не попадают в анализ при выключенном режиме. Не используйте их для реальных решений.
+      </p>
+    </Panel>
+  );
+}
+
+function InboxPanel() {
+  const st = useStore();
+  const tz = st.settings.timezone;
+  const shots = st.observations.filter((o) => o.source === 'screenshot').length;
+  const i = st.inbox;
+  return (
+    <Panel title="Цены со скриншотов" subtitle="Партии цен, распознанные со скриншотов рынка, публикуются вместе с сайтом и добавляются сюда автоматически" className="xl:col-span-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <Toggle checked={st.settings.inboxAutoImport} onChange={(v) => st.updateSettings({ inboxAutoImport: v })} label="Подхватывать автоматически" />
+        <button className="btn btn-sm" disabled={i.busy || st.storageMode !== 'indexeddb'} onClick={() => st.syncInbox(false)}>
+          <Icon name="refresh" size={14} /> Проверить сейчас
+        </button>
+        <span className="text-xs text-muted">
+          Записей со скриншотов: <b className="text-fg">{shots}</b> · партий обработано: {st.settings.inboxProcessed.length}
+          {i.checkedAt && <> · проверено {fmtDateTime(i.checkedAt, tz)}</>}
+          {i.error && <span className="text-down"> · ошибка: {i.error}</span>}
+        </span>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        Проверка — при запуске, при возвращении в приложение и каждые 5 минут. Каждая партия добавляется один раз: удалённые вами записи не вернутся, дубликаты (тот же товар и минута) пропускаются. В файле на сайте только рыночные цены — ваши сделки, запас и настройки туда не попадают.
       </p>
     </Panel>
   );
