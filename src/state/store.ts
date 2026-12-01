@@ -13,6 +13,7 @@ import {
 import { newId } from '../lib/id';
 import { generateDemo } from '../storage/demo';
 import { IndexedDbRepository, mergeSettings, requestPersistentStorage } from '../storage/indexedDb';
+import { MemoryRepository } from '../storage/memory';
 import type { CollectionName, CollectionTypes, DataRepository } from '../storage/repository';
 
 export interface Toast {
@@ -25,6 +26,8 @@ interface State extends AppData {
   ready: boolean;
   loadError: string | null;
   persisted: boolean | null;
+  /** 'memory' — IndexedDB недоступна, данные не сохраняются после закрытия страницы. */
+  storageMode: 'indexeddb' | 'memory';
   toasts: Toast[];
   init(): Promise<void>;
   toast(text: string, kind?: Toast['kind']): void;
@@ -46,7 +49,8 @@ interface State extends AppData {
   resetAll(): Promise<void>;
 }
 
-let repo: DataRepository = new IndexedDbRepository();
+// Создаётся лениво: в изолированных окнах даже обращение к indexedDB может бросить исключение.
+let repo: DataRepository | null = null;
 /** Для тестов/будущей серверной реализации. */
 export function setRepository(r: DataRepository) {
   repo = r;
@@ -59,17 +63,26 @@ export const useStore = create<State>((set, get) => ({
   ready: false,
   loadError: null,
   persisted: null,
+  storageMode: 'indexeddb',
   toasts: [],
 
   async init() {
+    let data: AppData;
+    let mode: 'indexeddb' | 'memory' = 'indexeddb';
     try {
-      const data = await repo.loadAll();
-      set({ ...data, ready: true });
-      applyTheme(data.settings.theme);
-      requestPersistentStorage().then((p) => set({ persisted: p }));
+      if (!repo) repo = new IndexedDbRepository();
+      const r = repo;
+      // защита от «зависшего» открытия базы в песочнице
+      data = await Promise.race([r.loadAll(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('IndexedDB timeout')), 4000))]);
     } catch (e) {
-      set({ loadError: String(e), ready: true });
+      console.warn('IndexedDB недоступна, используется временное хранилище в памяти:', e);
+      repo = new MemoryRepository();
+      data = await repo!.loadAll();
+      mode = 'memory';
     }
+    set({ ...data, ready: true, storageMode: mode });
+    applyTheme(data.settings.theme);
+    if (mode === 'indexeddb') requestPersistentStorage().then((p) => set({ persisted: p }));
   },
 
   toast(text, kind = 'ok') {
@@ -87,7 +100,7 @@ export const useStore = create<State>((set, get) => ({
     for (const r of records) map.set((r as { id: string }).id, r);
     set({ [col]: [...map.values()] } as Partial<State>);
     try {
-      await repo.put(col, records);
+      await repo!.put(col, records);
     } catch (e) {
       get().toast('Ошибка сохранения: ' + String(e), 'err');
       throw e;
@@ -98,7 +111,7 @@ export const useStore = create<State>((set, get) => ({
     const s = new Set(ids);
     set({ [col]: (get()[col] as { id: string }[]).filter((r) => !s.has(r.id)) } as Partial<State>);
     try {
-      await repo.remove(col, ids);
+      await repo!.remove(col, ids);
     } catch (e) {
       get().toast('Ошибка удаления: ' + String(e), 'err');
     }
@@ -157,11 +170,11 @@ export const useStore = create<State>((set, get) => ({
     const s = mergeSettings({ ...get().settings, ...patch });
     set({ settings: s });
     if (patch.theme) applyTheme(patch.theme);
-    await repo.saveSettings(s);
+    await repo!.saveSettings(s);
   },
 
   async replaceAll(data) {
-    await repo.replaceAll(data);
+    await repo!.replaceAll(data);
     set({ ...data, settings: mergeSettings(data.settings) });
     applyTheme(data.settings.theme);
   },
@@ -219,8 +232,8 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async resetAll() {
-    await repo.clearAll();
-    const data = await repo.loadAll();
+    await repo!.clearAll();
+    const data = await repo!.loadAll();
     set({ ...data });
     applyTheme(data.settings.theme);
   },

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { HashRouter, Route, Routes } from 'react-router-dom';
+import { HashRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { CalculatorPage } from './pages/Calculator';
 import { ComparePage } from './pages/Compare';
@@ -13,6 +13,23 @@ import { JournalPage } from './pages/Journal';
 import { ScannerPage } from './pages/Scanner';
 import { SettingsPage } from './pages/Settings';
 import { useStore } from './state/store';
+
+/**
+ * HashRouter требует нормального адреса страницы (http/https/file). В окнах предпросмотра
+ * и изолированных iframe (about:srcdoc, blob:) адреса нет — тогда маршруты хранятся в памяти.
+ */
+function canUseHashRouter(): boolean {
+  try {
+    const { protocol, origin, href } = window.location;
+    if (!/^(https?|file):$/.test(protocol)) return false;
+    new URL('/', origin && origin !== 'null' ? origin : href);
+    window.history.replaceState(window.history.state, '', href);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const Router = canUseHashRouter() ? HashRouter : MemoryRouter;
 
 export function App() {
   const ready = useStore((s) => s.ready);
@@ -33,7 +50,7 @@ export function App() {
     );
 
   return (
-    <HashRouter>
+    <Router>
       <Layout>
         <Routes>
           <Route path="/" element={<Dashboard />} />
@@ -50,6 +67,6 @@ export function App() {
           <Route path="*" element={<Dashboard />} />
         </Routes>
       </Layout>
-    </HashRouter>
+    </Router>
   );
 }

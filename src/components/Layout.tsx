@@ -57,6 +57,7 @@ export function Layout({ children }: { children: ReactNode }) {
     mainRef.current?.scrollTo(0, 0);
   }, [loc.pathname]);
   const settings = useStore((s) => s.settings);
+  const storageMode = useStore((s) => s.storageMode);
   const update = useStore((s) => s.updateSettings);
   const toasts = useStore((s) => s.toasts);
   const dismiss = useStore((s) => s.dismissToast);
@@ -108,6 +109,11 @@ export function Layout({ children }: { children: ReactNode }) {
             <Icon name={settings.theme === 'dark' ? 'sun' : 'moon'} />
           </button>
         </header>
+        {storageMode === 'memory' && (
+          <div className="border-b border-down/40 bg-down/10 px-3 py-1.5 text-xs text-down">
+            <b>Данные не сохраняются.</b> Это окно (например, предпросмотр файла) не даёт доступа к хранилищу браузера — всё введённое пропадёт после закрытия. Для работы откройте приложение в Safari/Chrome по ссылке или с компьютера.
+          </div>
+        )}
         {settings.demoMode && (
           <div className="border-b border-warn/40 bg-warn/10 px-3 py-1.5 text-xs text-warn">
             <b>ДЕМО-РЕЖИМ.</b> Показываются синтетические данные — не используйте их для реальной торговли. Отключить можно в «Настройках».
