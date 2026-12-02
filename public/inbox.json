@@ -86,6 +86,25 @@
      "comment": "VERONA; скупка из карточки лота; продажа не снята"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-02-0212-qazt2",
+   "createdAt": 1796174006847,
+   "note": "Скриншот рынка, сервер VERONA",
+   "observations": [
+    {
+     "id": "b-2026-12-02-0212-qazt2-0",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796173920000,
+     "sellMin": 6500000,
+     "buyMax": null,
+     "sellQty": 6,
+     "buyQty": null,
+     "offers": null,
+     "comment": "VERONA; продажа из карточки лота (продавец hur)"
+    }
+   ]
   }
  ]
 }
