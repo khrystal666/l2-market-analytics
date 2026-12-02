@@ -277,6 +277,73 @@
      "comment": "VERONA; цены из списка (округлены); лотов: продажа 16, скупка 11"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-03-0014-lotq5",
+   "createdAt": 1796253339387,
+   "note": "Скриншоты рынка, сервер KALKA (общий рынок с VERONA)",
+   "observations": [
+    {
+     "id": "b-2026-12-03-0014-lotq5-0",
+     "itemId": "itm-ancient-adena",
+     "itemName": "Ancient Adena",
+     "ts": 1796253240000,
+     "sellMin": 38,
+     "buyMax": 37,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 19,
+     "comment": "KALKA; цены из списка; лотов: продажа 19, скупка 10"
+    },
+    {
+     "id": "b-2026-12-03-0014-lotq5-1",
+     "itemId": "itm-coin-of-luck-col",
+     "itemName": "Coin of Luck (COL)",
+     "ts": 1796253240000,
+     "sellMin": 1100000,
+     "buyMax": 1100000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 27,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 27, скупка 35"
+    },
+    {
+     "id": "b-2026-12-03-0014-lotq5-2",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796253240000,
+     "sellMin": 6900000,
+     "buyMax": 6300000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 51,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 51, скупка 10"
+    },
+    {
+     "id": "b-2026-12-03-0014-lotq5-3",
+     "itemId": "itm-giants-codex",
+     "itemName": "Giant's Codex",
+     "ts": 1796253240000,
+     "sellMin": 3500000,
+     "buyMax": 2900000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 26,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 26, скупка 11"
+    },
+    {
+     "id": "b-2026-12-03-0014-lotq5-4",
+     "itemId": "itm-giants-codex-mastery",
+     "itemName": "Giant's Codex - Mastery",
+     "ts": 1796253240000,
+     "sellMin": 39000000,
+     "buyMax": 35100000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 65,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 65, скупка 10"
+    }
+   ]
   }
  ]
 }
