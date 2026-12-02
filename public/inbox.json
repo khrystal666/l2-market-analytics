@@ -246,6 +246,37 @@
      "comment": "VERONA; точные цены из карточек лотов"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-02-1556-wxm2m",
+   "createdAt": 1796223422248,
+   "note": "Скриншоты рынка, сервер VERONA",
+   "observations": [
+    {
+     "id": "b-2026-12-02-1556-wxm2m-0",
+     "itemId": "itm-giants-codex",
+     "itemName": "Giant's Codex",
+     "ts": 1796223360000,
+     "sellMin": 3200000,
+     "buyMax": 2900000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 22,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 22, скупка 11"
+    },
+    {
+     "id": "b-2026-12-02-1556-wxm2m-1",
+     "itemId": "itm-giants-codex-mastery",
+     "itemName": "Giant's Codex - Mastery",
+     "ts": 1796223360000,
+     "sellMin": 42200000,
+     "buyMax": 33000000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 16,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 16, скупка 11"
+    }
+   ]
   }
  ]
 }
