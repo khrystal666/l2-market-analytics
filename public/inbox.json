@@ -136,6 +136,73 @@
      "comment": "VERONA; цены из списка (округлены); лотов: продажа 11, скупка 12"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-02-1302-k6v9d",
+   "createdAt": 1796213023785,
+   "note": "Скриншоты рынка, сервер VERONA",
+   "observations": [
+    {
+     "id": "b-2026-12-02-1302-k6v9d-0",
+     "itemId": "itm-ancient-adena",
+     "itemName": "Ancient Adena",
+     "ts": 1796212920000,
+     "sellMin": 37,
+     "buyMax": 36,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 39,
+     "comment": "VERONA; цены из списка; лотов: продажа 39, скупка 14"
+    },
+    {
+     "id": "b-2026-12-02-1302-k6v9d-1",
+     "itemId": "itm-coin-of-luck-col",
+     "itemName": "Coin of Luck (COL)",
+     "ts": 1796212920000,
+     "sellMin": 1090000,
+     "buyMax": 1054111,
+     "sellQty": 1049,
+     "buyQty": 1510,
+     "offers": null,
+     "comment": "VERONA; точные цены из карточек лотов"
+    },
+    {
+     "id": "b-2026-12-02-1302-k6v9d-2",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796212920000,
+     "sellMin": 6300000,
+     "buyMax": 5991000,
+     "sellQty": 5,
+     "buyQty": 15,
+     "offers": null,
+     "comment": "VERONA; точные цены из карточек лотов"
+    },
+    {
+     "id": "b-2026-12-02-1302-k6v9d-3",
+     "itemId": "itm-giants-codex",
+     "itemName": "Giant's Codex",
+     "ts": 1796212920000,
+     "sellMin": 3200000,
+     "buyMax": 2700000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 22,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 22, скупка 9"
+    },
+    {
+     "id": "b-2026-12-02-1302-k6v9d-4",
+     "itemId": "itm-giants-codex-mastery",
+     "itemName": "Giant's Codex - Mastery",
+     "ts": 1796212920000,
+     "sellMin": 45300000,
+     "buyMax": 36300000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 18,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 18, скупка 12"
+    }
+   ]
   }
  ]
 }
