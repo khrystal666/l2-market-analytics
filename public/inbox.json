@@ -545,6 +545,73 @@
      "comment": "KALKA; цены из списка (округлены); лотов: продажа 30, скупка 9"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-03-2028-d5cwy",
+   "createdAt": 1796326137016,
+   "note": "Скриншоты рынка, сервер VERONA (общий рынок); четверг вечер перед Олимпом",
+   "observations": [
+    {
+     "id": "b-2026-12-03-2028-d5cwy-0",
+     "itemId": "itm-ancient-adena",
+     "itemName": "Ancient Adena",
+     "ts": 1796326080000,
+     "sellMin": 41,
+     "buyMax": 38,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 16,
+     "comment": "VERONA; цены из списка; лотов: продажа 16, скупка 8"
+    },
+    {
+     "id": "b-2026-12-03-2028-d5cwy-1",
+     "itemId": "itm-coin-of-luck-col",
+     "itemName": "Coin of Luck (COL)",
+     "ts": 1796326080000,
+     "sellMin": 1100000,
+     "buyMax": 1100000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 20,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 20, скупка 31"
+    },
+    {
+     "id": "b-2026-12-03-2028-d5cwy-2",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796326080000,
+     "sellMin": 7100000,
+     "buyMax": 6700000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 31,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 31, скупка 11"
+    },
+    {
+     "id": "b-2026-12-03-2028-d5cwy-3",
+     "itemId": "itm-giants-codex",
+     "itemName": "Giant's Codex",
+     "ts": 1796326080000,
+     "sellMin": 3800000,
+     "buyMax": 3300000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 29,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 29, скупка 10"
+    },
+    {
+     "id": "b-2026-12-03-2028-d5cwy-4",
+     "itemId": "itm-giants-codex-mastery",
+     "itemName": "Giant's Codex - Mastery",
+     "ts": 1796326080000,
+     "sellMin": 55000000,
+     "buyMax": 43300000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 26,
+     "comment": "VERONA; цены из списка (округлены); лотов: продажа 26, скупка 15"
+    }
+   ]
   }
  ]
 }
