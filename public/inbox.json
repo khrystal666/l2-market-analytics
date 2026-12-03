@@ -344,6 +344,73 @@
      "comment": "KALKA; цены из списка (округлены); лотов: продажа 65, скупка 10"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-03-0320-zgiif",
+   "createdAt": 1796264489140,
+   "note": "Скриншоты рынка, сервер KALKA (общий рынок)",
+   "observations": [
+    {
+     "id": "b-2026-12-03-0320-zgiif-0",
+     "itemId": "itm-ancient-adena",
+     "itemName": "Ancient Adena",
+     "ts": 1796264400000,
+     "sellMin": 40,
+     "buyMax": 37,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 23,
+     "comment": "KALKA; цены из списка; лотов: продажа 23, скупка 13"
+    },
+    {
+     "id": "b-2026-12-03-0320-zgiif-1",
+     "itemId": "itm-coin-of-luck-col",
+     "itemName": "Coin of Luck (COL)",
+     "ts": 1796264400000,
+     "sellMin": 1100000,
+     "buyMax": 1000000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 26,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 26, скупка 28"
+    },
+    {
+     "id": "b-2026-12-03-0320-zgiif-2",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796264400000,
+     "sellMin": 6700000,
+     "buyMax": 6200000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 73,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 73, скупка 9"
+    },
+    {
+     "id": "b-2026-12-03-0320-zgiif-3",
+     "itemId": "itm-giants-codex",
+     "itemName": "Giant's Codex",
+     "ts": 1796264400000,
+     "sellMin": 3700000,
+     "buyMax": 2900000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 28,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 28, скупка 14"
+    },
+    {
+     "id": "b-2026-12-03-0320-zgiif-4",
+     "itemId": "itm-giants-codex-mastery",
+     "itemName": "Giant's Codex - Mastery",
+     "ts": 1796264400000,
+     "sellMin": 40000000,
+     "buyMax": 35400000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 50,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 50, скупка 13"
+    }
+   ]
   }
  ]
 }
