@@ -478,6 +478,73 @@
      "comment": "KALKA; цены из списка (округлены); лотов: продажа 24, скупка 14"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-03-1758-arz7y",
+   "createdAt": 1796317179042,
+   "note": "Скриншоты рынка, сервер KALKA (общий рынок); четверг перед Олимпом",
+   "observations": [
+    {
+     "id": "b-2026-12-03-1758-arz7y-0",
+     "itemId": "itm-ancient-adena",
+     "itemName": "Ancient Adena",
+     "ts": 1796317080000,
+     "sellMin": 38,
+     "buyMax": 37,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 23,
+     "comment": "KALKA; цены из списка; лотов: продажа 23, скупка 8"
+    },
+    {
+     "id": "b-2026-12-03-1758-arz7y-1",
+     "itemId": "itm-coin-of-luck-col",
+     "itemName": "Coin of Luck (COL)",
+     "ts": 1796317080000,
+     "sellMin": 1100000,
+     "buyMax": 1100000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 19,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 19, скупка 30"
+    },
+    {
+     "id": "b-2026-12-03-1758-arz7y-2",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796317080000,
+     "sellMin": 6800000,
+     "buyMax": 6500000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 26,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 26, скупка 8"
+    },
+    {
+     "id": "b-2026-12-03-1758-arz7y-3",
+     "itemId": "itm-giants-codex",
+     "itemName": "Giant's Codex",
+     "ts": 1796317080000,
+     "sellMin": 4300000,
+     "buyMax": 4100000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 20,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 20, скупка 9"
+    },
+    {
+     "id": "b-2026-12-03-1758-arz7y-4",
+     "itemId": "itm-giants-codex-mastery",
+     "itemName": "Giant's Codex - Mastery",
+     "ts": 1796317080000,
+     "sellMin": 49000000,
+     "buyMax": 46300000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 30,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 30, скупка 9"
+    }
+   ]
   }
  ]
 }
