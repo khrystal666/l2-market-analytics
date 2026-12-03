@@ -411,6 +411,73 @@
      "comment": "KALKA; цены из списка (округлены); лотов: продажа 50, скупка 13"
     }
    ]
+  },
+  {
+   "id": "b-2026-12-03-1308-8npjd",
+   "createdAt": 1796299820700,
+   "note": "Скриншоты рынка, сервер KALKA (общий рынок); четверг перед Олимпом",
+   "observations": [
+    {
+     "id": "b-2026-12-03-1308-8npjd-0",
+     "itemId": "itm-ancient-adena",
+     "itemName": "Ancient Adena",
+     "ts": 1796299680000,
+     "sellMin": 39,
+     "buyMax": 35,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 23,
+     "comment": "KALKA; цены из списка; лотов: продажа 23, скупка 8"
+    },
+    {
+     "id": "b-2026-12-03-1308-8npjd-1",
+     "itemId": "itm-coin-of-luck-col",
+     "itemName": "Coin of Luck (COL)",
+     "ts": 1796299680000,
+     "sellMin": 1100000,
+     "buyMax": 1100000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 21,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 21, скупка 31"
+    },
+    {
+     "id": "b-2026-12-03-1308-8npjd-2",
+     "itemId": "itm-mem-coin",
+     "itemName": "MEM Coin",
+     "ts": 1796299680000,
+     "sellMin": 7000000,
+     "buyMax": 6900000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 46,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 46, скупка 11"
+    },
+    {
+     "id": "b-2026-12-03-1308-8npjd-3",
+     "itemId": "itm-giants-codex",
+     "itemName": "Giant's Codex",
+     "ts": 1796299680000,
+     "sellMin": 4000000,
+     "buyMax": 3300000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 29,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 29, скупка 18"
+    },
+    {
+     "id": "b-2026-12-03-1308-8npjd-4",
+     "itemId": "itm-giants-codex-mastery",
+     "itemName": "Giant's Codex - Mastery",
+     "ts": 1796299680000,
+     "sellMin": 39500000,
+     "buyMax": 38200000,
+     "sellQty": null,
+     "buyQty": null,
+     "offers": 24,
+     "comment": "KALKA; цены из списка (округлены); лотов: продажа 24, скупка 14"
+    }
+   ]
   }
  ]
 }
