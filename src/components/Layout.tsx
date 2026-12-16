@@ -78,6 +78,11 @@ export function Layout({ children }: { children: ReactNode }) {
           {n.label}
         </NavLink>
       ))}
+      {/* MEM-калькулятор — отдельная страница (mem.html), открывается вне маршрутизатора */}
+      <a href="./mem.html" className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-panel2 hover:text-fg">
+        <Icon name="calc" />
+        MEM калькулятор
+      </a>
     </nav>
   );
 
