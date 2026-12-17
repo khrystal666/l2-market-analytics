@@ -1,40 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Icon } from '../components/icons';
+import { useCallback, useMemo, useState } from 'react';
 import { LIMITS, calcCycle, summarize, type CycleResult } from './calc';
 import { fmtAden, fmtCol, fmtDateTime, fmtDecimal, fmtPct, fromDateTimeLocal, parseField, toDateTimeLocal, toField } from './format';
 import { dealInput, type Deal } from './storage';
-import { Modal, NumField, Panel, cx, signTone, tone } from './ui';
+import { DeleteButton, EditButton, Modal, NumField, Panel, cx, signTone, tone } from './ui';
 
 interface Row {
   deal: Deal;
   r: CycleResult;
-}
-
-/** Кнопка удаления с подтверждением вторым нажатием. */
-function DeleteButton({ onDelete, label }: { onDelete: () => void; label: string }) {
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const t = window.setTimeout(() => setArmed(false), 3000);
-    return () => window.clearTimeout(t);
-  }, [armed]);
-  return armed ? (
-    <button type="button" className="btn btn-sm border-down bg-down text-white hover:brightness-110" onClick={onDelete}>
-      Удалить?
-    </button>
-  ) : (
-    <button type="button" className="btn btn-ghost btn-sm text-muted hover:text-down" onClick={() => setArmed(true)} aria-label={label} title="Удалить">
-      <Icon name="trash" />
-    </button>
-  );
-}
-
-function EditButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" className="btn btn-ghost btn-sm text-muted hover:text-fg" onClick={onClick} aria-label="Редактировать сделку" title="Редактировать">
-      <Icon name="edit" />
-    </button>
-  );
 }
 
 function Summary({ rows }: { rows: Row[] }) {
@@ -123,7 +95,7 @@ export function History({ deals, onUpdate, onDelete }: { deals: Deal[]; onUpdate
                     <td className={cx('num text-right', tone(r.status).text)}>{fmtPct(r.roiPct, { plus: true })}</td>
                     <td className="!py-0.5">
                       <div className="flex justify-end gap-0.5">
-                        <EditButton onClick={() => setEditing(d)} />
+                        <EditButton onClick={() => setEditing(d)} label="Редактировать сделку" />
                         <DeleteButton onDelete={() => onDelete(d.id)} label={`Удалить сделку от ${fmtDateTime(d.ts)}`} />
                       </div>
                     </td>
@@ -147,7 +119,7 @@ export function History({ deals, onUpdate, onDelete }: { deals: Deal[]; onUpdate
                     </div>
                   </div>
                   <div className="-mr-1 flex shrink-0 gap-0.5">
-                    <EditButton onClick={() => setEditing(d)} />
+                    <EditButton onClick={() => setEditing(d)} label="Редактировать сделку" />
                     <DeleteButton onDelete={() => onDelete(d.id)} label={`Удалить сделку от ${fmtDateTime(d.ts)}`} />
                   </div>
                 </div>

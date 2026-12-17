@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon } from '../components/icons';
 import type { Status } from './calc';
 import { sanitizeInput, type SanitizeOpts } from './format';
@@ -145,21 +145,46 @@ export function NumField({ id, label, value, onChange, opts, suffix, error, hint
   );
 }
 
+/** Открытые модальные окна: Escape закрывает только верхнее. */
+const modalStack: number[] = [];
+let modalSeq = 0;
+const modalSubs = new Set<() => void>();
+const notifyModals = () => modalSubs.forEach((f) => f());
+/** Открыто ли сейчас хоть одно модальное окно (для размещения уведомлений). */
+export function useModalOpen(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      modalSubs.add(f);
+      return () => modalSubs.delete(f);
+    },
+    () => modalStack.length > 0,
+  );
+}
+
 /** Модальное окно; на телефоне — лист снизу экрана. */
-export function Modal({ title, onClose, children, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Modal({ title, onClose, children, footer, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const id = ++modalSeq;
+    modalStack.push(id);
+    notifyModals();
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) close.current();
+    };
     window.addEventListener('keydown', h);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       window.removeEventListener('keydown', h);
+      modalStack.splice(modalStack.indexOf(id), 1);
+      notifyModals();
       document.body.style.overflow = prev;
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
-      <div className="panel flex max-h-[92dvh] w-full flex-col rounded-b-none shadow-2xl sm:max-w-lg sm:rounded-lg">
+      <div className={cx('panel sheet-max flex w-full flex-col rounded-b-none shadow-2xl sm:rounded-lg', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
           <h3 className="font-semibold">{title}</h3>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Закрыть">
@@ -175,18 +200,135 @@ export function Modal({ title, onClose, children, footer }: { title: ReactNode; 
   );
 }
 
-/** Короткое уведомление внизу экрана. */
-export function Toast({ text, onDone }: { text: string; onDone: () => void }) {
+/**
+ * Короткое уведомление внизу экрана; с действием (например, «Отменить») — дольше и с кнопкой.
+ * Пока открыто модальное окно, уведомление показывается сверху, чтобы не закрывать его кнопки.
+ */
+export function Toast({ text, onDone, action }: { text: string; onDone: () => void; action?: { label: string; onClick: () => void } }) {
+  const top = useModalOpen();
   useEffect(() => {
-    const t = window.setTimeout(onDone, 2200);
+    const t = window.setTimeout(onDone, action ? 5000 : 2200);
     return () => window.clearTimeout(t);
-  }, [text, onDone]);
+  }, [text, onDone, action]);
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex justify-center px-4" style={{ paddingBottom: 'calc(var(--sab) + 16px)' }}>
-      <div className="panel flex items-center gap-2 border-up/50 px-3 py-2 text-[13px] shadow-lg" role="status">
+    <div
+      className={cx('pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4', top ? 'top-0' : 'bottom-0')}
+      style={top ? { paddingTop: 'calc(var(--sat) + 12px)' } : { paddingBottom: 'calc(var(--sab) + var(--nav-h, 0px) + 16px)' }}
+    >
+      <div className={cx('panel flex items-center gap-2 border-up/50 px-3 py-2 text-[13px] shadow-lg', action && 'pointer-events-auto')} role="status">
         <Icon name="check" className="text-up" />
         {text}
+        {action && (
+          <button
+            type="button"
+            className="btn btn-sm ml-1"
+            onClick={() => {
+              action.onClick();
+              onDone();
+            }}
+          >
+            {action.label}
+          </button>
+        )}
       </div>
     </div>
   );
+}
+
+/** Переключатель из нескольких вариантов (сегменты). */
+export function Segmented<T extends string>({ value, onChange, options, className, size = 'md', label }: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: ReactNode; disabled?: boolean; title?: string }[];
+  className?: string;
+  size?: 'sm' | 'md';
+  label?: string;
+}) {
+  return (
+    <div className={cx('flex rounded-md border border-line bg-panel2 p-0.5', className)} role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          disabled={o.disabled}
+          title={o.title}
+          onClick={() => onChange(o.value)}
+          className={cx(
+            'min-w-0 flex-1 truncate rounded px-2 font-medium transition-colors disabled:opacity-40',
+            size === 'sm' ? 'h-7 text-xs' : 'h-8 text-[13px]',
+            value === o.value ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Полоса прогресса этапа. */
+export function Progress({ value, tone: t = 'accent' }: { value: number; tone?: 'accent' | 'up' | 'warn' }) {
+  const pct = Math.max(0, Math.min(1, value)) * 100;
+  const fill = t === 'up' ? 'bg-up' : t === 'warn' ? 'bg-warn' : 'bg-accent';
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+      <div className={cx('h-full rounded-full transition-[width]', fill)} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/** Кнопка удаления с подтверждением вторым нажатием. */
+export function DeleteButton({ onDelete, label }: { onDelete: () => void; label: string }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [armed]);
+  return armed ? (
+    <button type="button" className="btn btn-sm border-down bg-down text-white hover:brightness-110" onClick={onDelete}>
+      Удалить?
+    </button>
+  ) : (
+    <button type="button" className="btn btn-ghost btn-sm text-muted hover:text-down" onClick={() => setArmed(true)} aria-label={label} title="Удалить">
+      <Icon name="trash" />
+    </button>
+  );
+}
+
+export function EditButton({ onClick, label = 'Редактировать' }: { onClick: () => void; label?: string }) {
+  return (
+    <button type="button" className="btn btn-ghost btn-sm text-muted hover:text-fg" onClick={onClick} aria-label={label} title="Редактировать">
+      <Icon name="edit" />
+    </button>
+  );
+}
+
+/** Строка «название — значение». */
+export function KV({ k, v, className, vClass, testId }: { k: ReactNode; v: ReactNode; className?: string; vClass?: string; testId?: string }) {
+  return (
+    <div className={cx('flex items-baseline justify-between gap-3 py-0.5', className)}>
+      <dt className="min-w-0 text-muted">{k}</dt>
+      <dd className={cx('num shrink-0 text-right', vClass)} data-testid={testId}>
+        {v}
+      </dd>
+    </div>
+  );
+}
+
+/** Текущее время, обновляемое с заданным интервалом (для продолжительности цикла). */
+export function useNow(intervalMs = 30000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), intervalMs);
+    const vis = () => document.visibilityState === 'visible' && setNow(Date.now());
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', vis);
+    };
+  }, [intervalMs]);
+  return now;
 }

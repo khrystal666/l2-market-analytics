@@ -63,7 +63,11 @@ body::before {
   pointer-events: none;
 }
 .safe-top { padding-top: var(--sat); }
-.safe-main { padding-bottom: calc(var(--sab) + 12px); }
+.safe-main { padding-bottom: calc(var(--sab) + var(--nav-h, 0px) + 12px); }
+.sheet-max { max-height: calc(100dvh - var(--sat) - 64px); }
+@media (min-width: 640px) { .sheet-max { max-height: 92dvh; } }
+/* MEM: нижняя панель вкладок на телефоне и планшете */
+@media (max-width: 1023px) { .mem-root { --nav-h: 56px; } }
 body {
   background: rgb(var(--bg));
   color: rgb(var(--fg));

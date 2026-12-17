@@ -129,3 +129,46 @@ export function toField(v: number, kind: FieldKind): string {
   if (kind === 'int') return groupDigits(String(Math.round(v)));
   return String(v).replace('.', ',');
 }
+
+/** Продолжительность: «45 мин», «2 ч 15 мин», «3 д 4 ч». */
+export function fmtDuration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return 'меньше минуты';
+  if (min < 60) return `${min} мин`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return min % 60 ? `${h} ч ${min % 60} мин` : `${h} ч`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d} д ${h % 24} ч` : `${d} д`;
+}
+
+/** Только дата: 17.12.2026. */
+export function fmtDate(ts: number): string {
+  const d = new Date(ts);
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
+
+/** Короткая дата и время: 17.12 14:05. */
+export function fmtShort(ts: number): string {
+  const d = new Date(ts);
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Значение для <input type="date">. */
+export function toDateInput(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Начало дня из <input type="date"> (местное время). */
+export function fromDateInput(s: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+
+/** Количество актива: MEM и адена — целые с разрядами, CoL — до 4 знаков. */
+export function fmtAmount(asset: 'mem' | 'col' | 'aden', v: number | null | undefined, opts: { plus?: boolean } = {}): string {
+  return asset === 'col' ? fmtDecimal(v, 4, opts) : fmtAden(v, opts);
+}

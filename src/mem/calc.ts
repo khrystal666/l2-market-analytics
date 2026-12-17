@@ -228,14 +228,25 @@ export function calcCapital(capital: number | null, inp: CycleInput): CapitalRes
   if (!Number.isFinite(capital) || capital < 0 || !Number.isInteger(capital)) return { ...none, error: 'Недопустимое значение' };
   const { buy, buyFee } = validateCycle(inp);
   if (buy == null || buyFee == null) return none;
-  const costOf = (q: number) => q * buy + buyFeeOf(q * buy, buyFee);
-  let maxQty = Math.floor((capital * 100) / (buy * (100 + buyFee)));
-  // защита от погрешности деления и округления комиссии
-  while (maxQty > 0 && costOf(maxQty) > capital) maxQty--;
-  while (costOf(maxQty + 1) <= capital) maxQty++;
+  const maxQty = maxAffordable(capital, buy, buyFee);
   if (maxQty < 1) return { ...none, maxQty: 0, cost: 0, remainder: capital, error: 'Капитала недостаточно для покупки 1 MEM' };
-  const cost = costOf(maxQty);
+  const cost = buyCostOf(maxQty, buy, buyFee);
   return { error: null, maxQty, cost, remainder: capital - cost, cycle: calcCycle({ ...inp, qty: maxQty }) };
+}
+
+/** Потрачено адены на покупку qty MEM по цене price с комиссией feePct. */
+export function buyCostOf(qty: number, price: number, feePct: number): number {
+  return qty * price + buyFeeOf(qty * price, feePct);
+}
+
+/** Сколько MEM можно купить на capital адены с учётом комиссии покупки. */
+export function maxAffordable(capital: number, price: number, feePct: number): number {
+  if (!(capital > 0) || !(price > 0) || !(feePct >= 0)) return 0;
+  let q = Math.floor((capital * 100) / (price * (100 + feePct)));
+  // защита от погрешности деления и округления комиссии
+  while (q > 0 && buyCostOf(q, price, feePct) > capital) q--;
+  while (buyCostOf(q + 1, price, feePct) <= capital) q++;
+  return q;
 }
 
 export interface HistorySummary {

@@ -64,7 +64,7 @@ export function storageAvailable(): boolean {
   return store() != null;
 }
 
-function read(key: string): unknown {
+export function read(key: string): unknown {
   try {
     const raw = store()?.getItem(key);
     return raw ? JSON.parse(raw) : null;
@@ -73,7 +73,7 @@ function read(key: string): unknown {
   }
 }
 
-function write(key: string, value: unknown): boolean {
+export function write(key: string, value: unknown): boolean {
   try {
     const s = store();
     if (!s) return false;
@@ -155,7 +155,7 @@ export function sanitizeDeals(raw: unknown): Deal[] {
   return out.sort((a, b) => b.ts - a.ts);
 }
 
-function has(key: string): boolean {
+export function has(key: string): boolean {
   try {
     return store()?.getItem(key) != null;
   } catch {
@@ -175,3 +175,14 @@ export function loadDeals(): Deal[] {
   return migrated;
 }
 export const saveDeals = (v: Deal[]): boolean => write(KEY_DEALS, v);
+
+export function remove(key: string): boolean {
+  try {
+    const s = store();
+    if (!s) return false;
+    s.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
