@@ -93,6 +93,7 @@ export function MemApp() {
           <b>Данные не сохраняются:</b> браузер не даёт доступа к localStorage (приватный режим или встроенный просмотр). Откройте страницу в обычной вкладке.
         </div>
       )}
+      <InstallHint />
 
       {/* Телефон: параметры → итог → капитал → история; ПК: слева параметры и капитал, справа итог. */}
       <main className="safe-main mx-auto flex max-w-[1280px] flex-col gap-3 p-3 sm:p-4 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start">
@@ -151,6 +152,50 @@ export function MemApp() {
         </footer>
       </main>
       {toast && <Toast text={toast} onDone={hideToast} />}
+    </div>
+  );
+}
+
+const HINT_KEY = 'memcalc.installHint';
+
+/** Подсказка для iPhone/iPad: как добавить калькулятор на экран «Домой». Не показывается в уже установленном приложении. */
+function InstallHint() {
+  const [show, setShow] = useState(() => {
+    if (!/^https?:$/.test(location.protocol)) return false;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
+    let hidden = false;
+    try {
+      hidden = localStorage.getItem(HINT_KEY) === 'hidden';
+    } catch {
+      /* хранилище недоступно */
+    }
+    return ios && !standalone && !hidden;
+  });
+  if (!show) return null;
+  const close = () => {
+    setShow(false);
+    try {
+      localStorage.setItem(HINT_KEY, 'hidden');
+    } catch {
+      /* хранилище недоступно */
+    }
+  };
+  return (
+    <div className="border-b border-info/30 bg-info/10 text-xs text-info" data-testid="install-hint">
+      <div className="mx-auto flex max-w-[1280px] items-start gap-2 px-3 py-2 sm:px-4">
+        <div className="min-w-0 flex-1 leading-snug">
+          <b>Установить как приложение:</b> в Safari нажмите «Поделиться»{' '}
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="inline align-[-2px]" aria-label="значок «Поделиться»">
+            <path d="M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2" />
+          </svg>{' '}
+          → «На экран „Домой“».
+          <span className="text-info/80"> Сделки в Safari и в установленном приложении хранятся отдельно.</span>
+        </div>
+        <button type="button" className="-my-1 -mr-1 shrink-0 rounded px-1.5 py-1 text-[15px] leading-none hover:bg-info/15" onClick={close} aria-label="Скрыть подсказку">
+          ×
+        </button>
+      </div>
     </div>
   );
 }
