@@ -1,4 +1,4 @@
-// Учёт торговых циклов MEM → CoL → Адена → MEM.
+// Учёт торговых циклов MEM → CoL → Адена → MEM (и прямой маршрут MEM → Адена → MEM).
 // Хранятся только факты (начальный баланс, операции, пополнения и выводы); балансы, себестоимость,
 // итоги циклов и статистика каждый раз пересчитываются из них. Поэтому правка или удаление
 // операции автоматически меняет и конечный баланс её цикла, и начальные балансы всех следующих.
@@ -7,7 +7,9 @@
 import { buyCostOf, buyFeeOf, floorSafe, maxAffordable, type Status } from './calc';
 
 export type Asset = 'mem' | 'col' | 'aden';
-export type OpType = 'sellMem' | 'sellCol' | 'buyMem';
+export type OpType = 'sellMem' | 'sellMemAden' | 'sellCol' | 'buyMem';
+/** Этапы цикла: продажа MEM (за CoL или напрямую за адену), продажа CoL, покупка MEM. */
+export type StageType = 'sellMem' | 'sellCol' | 'buyMem';
 
 export interface Bal {
   mem: number;
@@ -25,13 +27,13 @@ export interface Op {
   /** Дата и время операции, мс. */
   ts: number;
   type: OpType;
-  /** sellMem, buyMem — количество MEM (целое); sellCol — количество CoL. */
+  /** sellMem, sellMemAden, buyMem — количество MEM (целое); sellCol — количество CoL. */
   qty: number;
-  /** sellMem — CoL за 1 MEM; sellCol — аден за 1 CoL; buyMem — аден за 1 MEM. */
+  /** sellMem — CoL за 1 MEM; sellMemAden — аден за 1 MEM; sellCol — аден за 1 CoL; buyMem — аден за 1 MEM. */
   price: number;
   /** sellMem: фактически получено CoL (по умолчанию количество × цена). */
   col?: number;
-  /** Комиссия, %: sellCol — от суммы продажи, buyMem — от стоимости покупки; sellMem — без комиссии. */
+  /** Комиссия, %: sellCol и sellMemAden — от суммы продажи, buyMem — от стоимости покупки; sellMem — без комиссии. */
   feePct: number;
 }
 
@@ -55,6 +57,31 @@ export interface RefPrices {
   col: number | null;
 }
 
+/** Маршрут реализации MEM: через CoL (A) или напрямую за адену (B). */
+export type RouteId = 'col' | 'direct';
+
+/**
+ * Прогноз анализатора маршрутов, перенесённый в цикл вместе с операцией.
+ * Рассчитан по ценам на момент анализа и не является гарантированной прибылью.
+ */
+export interface Forecast {
+  /** Операция, записанная вместе с прогнозом: без неё прогноз не показывается. */
+  opId: string;
+  ts: number;
+  route: RouteId;
+  /** Количество MEM в расчёте. */
+  qty: number;
+  /** Ожидаемая чистая выручка, аден. */
+  net: number;
+  /** Сколько MEM можно выкупить на выручку. */
+  buyback: number;
+  /** Остаток адены после выкупа. */
+  remainder: number;
+  /** Выручка − стоимость обратного выкупа того же количества MEM, аден. */
+  profit: number;
+  roiPct: number | null;
+}
+
 export interface Cycle {
   id: string;
   startTs: number;
@@ -64,6 +91,8 @@ export interface Cycle {
   base: Asset;
   /** Справочные цены, указанные при завершении цикла. */
   ref?: RefPrices;
+  /** Прогнозы анализатора маршрутов для сделок, перенесённых оттуда (в одном цикле могут быть оба маршрута). */
+  forecasts?: Forecast[];
 }
 
 export interface Initial {
@@ -79,6 +108,8 @@ export interface Settings {
   buyFeePct: number;
   /** Комиссия продажи CoL по умолчанию, %. */
   sellFeePct: number;
+  /** Комиссия прямой продажи MEM за адену по умолчанию, %. */
+  directFeePct: number;
   /** Текущие справочные цены. */
   ref: RefPrices;
 }
@@ -95,21 +126,35 @@ export interface Ledger {
 export const ASSET_LABEL: Record<Asset, string> = { mem: 'MEM', col: 'CoL', aden: 'Адена' };
 export const ASSET_UNIT: Record<Asset, string> = { mem: 'MEM', col: 'CoL', aden: 'аден' };
 
-export const OP_FROM: Record<OpType, Asset> = { sellMem: 'mem', sellCol: 'col', buyMem: 'aden' };
-export const OP_TO: Record<OpType, Asset> = { sellMem: 'col', sellCol: 'aden', buyMem: 'mem' };
+export const OP_FROM: Record<OpType, Asset> = { sellMem: 'mem', sellMemAden: 'mem', sellCol: 'col', buyMem: 'aden' };
+export const OP_TO: Record<OpType, Asset> = { sellMem: 'col', sellMemAden: 'aden', sellCol: 'aden', buyMem: 'mem' };
 export const OP_LABEL: Record<OpType, string> = {
   sellMem: 'Продажа MEM за CoL',
+  sellMemAden: 'Продажа MEM напрямую за адену',
   sellCol: 'Продажа CoL за адену',
   buyMem: 'Покупка MEM за адену',
 };
-export const OP_SHORT: Record<OpType, string> = { sellMem: 'MEM → CoL', sellCol: 'CoL → Адена', buyMem: 'Адена → MEM' };
+export const OP_SHORT: Record<OpType, string> = { sellMem: 'MEM → CoL', sellMemAden: 'MEM → Адена', sellCol: 'CoL → Адена', buyMem: 'Адена → MEM' };
+
+/** Этап, к которому относится операция: обе продажи MEM — один этап. */
+export const STAGE_OF: Record<OpType, StageType> = { sellMem: 'sellMem', sellMemAden: 'sellMem', sellCol: 'sellCol', buyMem: 'buyMem' };
 
 /** Порядок этапов цикла в зависимости от начального актива. */
-export const STAGE_ORDER: Record<Asset, OpType[]> = {
+export const STAGE_ORDER: Record<Asset, StageType[]> = {
   mem: ['sellMem', 'sellCol', 'buyMem'],
   col: ['sellCol', 'buyMem', 'sellMem'],
   aden: ['buyMem', 'sellMem', 'sellCol'],
 };
+
+/** Типы операций в порядке этапов цикла (для выбора в форме). */
+export function opOrder(base: Asset): OpType[] {
+  return STAGE_ORDER[base].flatMap((t): OpType[] => (t === 'sellMem' ? ['sellMem', 'sellMemAden'] : [t]));
+}
+
+/** Комиссия операции по умолчанию из настроек. */
+export function feeOf(type: OpType, s: Settings): number {
+  return type === 'sellCol' ? s.sellFeePct : type === 'sellMemAden' ? s.directFeePct : type === 'buyMem' ? s.buyFeePct : 0;
+}
 
 // ───────── Округление ─────────
 
@@ -122,15 +167,15 @@ const EPS = 1e-9;
 export interface OpMath {
   /** Изменение балансов. */
   d: Bal;
-  /** MEM: продано (sellMem) или куплено (buyMem). */
+  /** MEM: продано (sellMem, sellMemAden) или куплено (buyMem). */
   mem: number;
   /** CoL: получено (sellMem) или продано (sellCol). */
   col: number;
-  /** Сумма до комиссии, аден: sellCol — валовая выручка, buyMem — стоимость покупки. */
+  /** Сумма до комиссии, аден: продажи — валовая выручка, buyMem — стоимость покупки. */
   gross: number;
   /** Комиссия, аден. */
   fee: number;
-  /** sellCol — фактически получено адены, buyMem — всего потрачено адены с комиссией. */
+  /** Продажи за адену — фактически получено адены, buyMem — всего потрачено адены с комиссией. */
   net: number;
 }
 
@@ -139,8 +184,15 @@ export function colReceived(op: Pick<Op, 'qty' | 'price' | 'col'>): number {
   return op.col ?? roundCol(op.qty * op.price);
 }
 
+/** Продажа за адену: валовая выручка ⌊количество × цена⌋, на руки ⌊выручка × (1 − комиссия)⌋. */
+export function saleOf(exact: number, feePct: number): { gross: number; fee: number; net: number } {
+  const gross = floorSafe(exact);
+  const net = floorSafe((exact * (100 - feePct)) / 100);
+  return { gross, fee: gross - net, net };
+}
+
 /**
- * Суммы операции. Дробной адены не бывает: при продаже CoL полученная адена округляется вниз,
+ * Суммы операции. Дробной адены не бывает: при продаже за адену полученная сумма округляется вниз,
  * комиссия покупки — вверх (как в калькуляторе, в неблагоприятную для трейдера сторону).
  */
 export function opMath(op: Pick<Op, 'type' | 'qty' | 'price' | 'col' | 'feePct'>): OpMath {
@@ -149,11 +201,13 @@ export function opMath(op: Pick<Op, 'type' | 'qty' | 'price' | 'col' | 'feePct'>
       const col = colReceived(op);
       return { d: { mem: -op.qty, col, aden: 0 }, mem: op.qty, col, gross: 0, fee: 0, net: 0 };
     }
+    case 'sellMemAden': {
+      const { gross, fee, net } = saleOf(op.qty * op.price, op.feePct);
+      return { d: { mem: -op.qty, col: 0, aden: net }, mem: op.qty, col: 0, gross, fee, net };
+    }
     case 'sellCol': {
-      const exact = op.qty * op.price;
-      const gross = floorSafe(exact);
-      const net = floorSafe((exact * (100 - op.feePct)) / 100);
-      return { d: { mem: 0, col: -op.qty, aden: net }, mem: 0, col: op.qty, gross, fee: gross - net, net };
+      const { gross, fee, net } = saleOf(op.qty * op.price, op.feePct);
+      return { d: { mem: 0, col: -op.qty, aden: net }, mem: 0, col: op.qty, gross, fee, net };
     }
     case 'buyMem': {
       const gross = op.qty * op.price;
@@ -166,7 +220,9 @@ export function opMath(op: Pick<Op, 'type' | 'qty' | 'price' | 'col' | 'feePct'>
 // ───────── Себестоимость (средневзвешенная) ─────────
 // Для MEM и CoL хранится количество, количество с известной себестоимостью и их общая стоимость.
 // При продаже MEM за CoL себестоимость переходит к полученным CoL; при продаже CoL за адену
-// реализуется прибыль = полученная адена − себестоимость проданных CoL. Если себестоимость
+// реализуется прибыль = полученная адена − себестоимость проданных CoL; при прямой продаже MEM
+// за адену — полученная адена − себестоимость проданных MEM. Каждая единица реализуется один раз,
+// поэтому оба маршрута в одном цикле не дают двойного учёта прибыли. Если себестоимость
 // части единиц неизвестна, прибыль по ним не считается (не выдумывается).
 
 interface Pool {
@@ -224,11 +280,11 @@ export interface OpRow {
   m: OpMath;
   /** Баланс после операции. */
   after: Bal;
-  /** sellCol: реализованная прибыль по CoL с известной себестоимостью; null — неизвестна. */
+  /** Продажи за адену: реализованная прибыль по единицам с известной себестоимостью; null — неизвестна. */
   realized: number | null;
-  /** sellCol: доля проданных CoL с известной себестоимостью (0…1). */
+  /** Продажи за адену: доля проданного с известной себестоимостью (0…1). */
   coverage: number;
-  /** sellCol: себестоимость проданных CoL с известной себестоимостью. */
+  /** Продажи за адену: себестоимость проданного с известной себестоимостью. */
   costSold: number;
   /** Активы, баланс которых эта операция увела в минус. */
   overdraw: Asset[];
@@ -246,7 +302,7 @@ export type EventRow = OpRow | FlowRow;
 export type StageState = 'waiting' | 'todo' | 'active' | 'done';
 
 export interface Stage {
-  type: OpType;
+  type: StageType;
   from: Asset;
   to: Asset;
   /** Сколько исходного актива нужно обработать на этапе. */
@@ -255,8 +311,10 @@ export interface Stage {
   processed: number;
   /** Сколько осталось. */
   remaining: number;
-  /** Сколько получено целевого актива. */
+  /** Сколько получено целевого актива (этап продажи MEM — CoL). */
   received: number;
+  /** Этап продажи MEM: продано напрямую за адену. */
+  direct: { mem: number; aden: number } | null;
   /** 0…1. */
   progress: number;
   state: StageState;
@@ -289,8 +347,14 @@ export interface CycleView {
   trade: Bal;
   events: EventRow[];
   opCount: number;
+  /** Продано MEM за CoL. */
   memSold: number;
   colFromMem: number;
+  /** Продано MEM напрямую за адену. */
+  memSoldDirect: number;
+  directGross: number;
+  directFee: number;
+  directNet: number;
   colSold: number;
   adenGross: number;
   sellFee: number;
@@ -302,6 +366,10 @@ export interface CycleView {
   avg: {
     /** Средняя цена продажи MEM, CoL. */
     memCol: number | null;
+    /** Средняя цена прямой продажи MEM до комиссии, аден. */
+    memAden: number | null;
+    /** Фактически получено за 1 MEM при прямой продаже после комиссии, аден. */
+    memAdenNet: number | null;
     /** Средняя цена продажи CoL до комиссии, аден. */
     colGross: number | null;
     /** Фактически получено за 1 CoL после комиссии, аден. */
@@ -312,12 +380,12 @@ export interface CycleView {
     buyWithFee: number | null;
   };
   fees: number;
-  /** Торговый оборот: продажи CoL до комиссии + покупки MEM, аден. */
+  /** Торговый оборот: продажи CoL и MEM за адену до комиссии + покупки MEM, аден. */
   turnover: number;
   realized: {
-    /** Реализованная прибыль по CoL с известной себестоимостью, аден; null — неизвестна. */
+    /** Реализованная прибыль по проданному с известной себестоимостью, аден; null — неизвестна. */
     profit: number | null;
-    /** Часть проданных CoL без известной себестоимости. */
+    /** Часть проданного без известной себестоимости. */
     partial: boolean;
     /** Себестоимость проданного (известная часть), аден. */
     costSold: number;
@@ -335,6 +403,8 @@ export interface CycleView {
   /** Этапы, на которых остались необработанные активы. */
   pending: Stage[];
   durationMs: number;
+  /** Прогнозы анализатора маршрутов для операций, которые есть в цикле (удалённая операция уносит свой прогноз). */
+  forecasts: Forecast[];
 }
 
 export interface Overdraw {
@@ -377,17 +447,17 @@ function stageDust(asset: Asset, lastBuy: LedgerView['lastBuy']): number {
   return 1; // MEM — целые; меньше 1 CoL продать нельзя
 }
 
-function stagesOf(base: Asset, start: Bal, flowsNet: Bal, processed: Bal, received: Bal, lastBuy: LedgerView['lastBuy']): Stage[] {
+function stagesOf(base: Asset, start: Bal, flowsNet: Bal, processed: Bal, recv: Record<StageType, Bal>, direct: { mem: number; aden: number }, lastBuy: LedgerView['lastBuy']): Stage[] {
   const order = STAGE_ORDER[base];
   const stages: Stage[] = [];
+  // Полученное на предыдущих этапах: первый этап обрабатывает начальный капитал, следующие — ещё и то,
+  // что пришло с этапов раньше. Результат последнего этапа — итог цикла, а не объём первого.
+  const earlier: Bal = { ...ZERO };
   for (let i = 0; i < order.length; i++) {
     const type = order[i];
     const from = OP_FROM[type];
     const to = OP_TO[type];
-    // Первый этап обрабатывает начальный капитал; следующие — ещё и полученное на предыдущем этапе.
-    // Результат последнего этапа (выкупленный базовый актив) — итог цикла, а не объём первого этапа.
-    const prevReceived = i > 0 ? received[from] : 0;
-    const pool = Math.max(0, start[from] + flowsNet[from] + prevReceived, processed[from]);
+    const pool = Math.max(0, start[from] + flowsNet[from] + earlier[from], processed[from]);
     const done = processed[from];
     const remaining = from === 'col' ? roundCol(pool - done) : pool - done;
     const dust = stageDust(from, lastBuy);
@@ -398,7 +468,10 @@ function stagesOf(base: Asset, start: Bal, flowsNet: Bal, processed: Bal, receiv
     else if (done > EPS) state = 'active';
     else state = 'todo';
     const progress = state === 'done' ? 1 : pool > EPS ? Math.min(1, done / pool) : 0;
-    stages.push({ type, from, to, pool, processed: done, remaining: Math.max(0, remaining), received: received[to], progress, state });
+    stages.push({ type, from, to, pool, processed: done, remaining: Math.max(0, remaining), received: recv[type][to], direct: type === 'sellMem' ? { ...direct } : null, progress, state });
+    earlier.mem += recv[type].mem;
+    earlier.col = roundCol(earlier.col + recv[type].col);
+    earlier.aden += recv[type].aden;
   }
   // Этап без объёма ждёт предыдущий; если все предыдущие завершены и обрабатывать нечего — он тоже завершён.
   for (let i = 0; i < stages.length; i++) {
@@ -432,12 +505,14 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
     const deposits: Bal = { ...ZERO };
     const withdrawals: Bal = { ...ZERO };
     const processed: Bal = { ...ZERO };
-    const received: Bal = { ...ZERO };
+    const recv: Record<StageType, Bal> = { sellMem: { ...ZERO }, sellCol: { ...ZERO }, buyMem: { ...ZERO } };
     const events: EventRow[] = [];
-    const t = { memSold: 0, colFromMem: 0, colSold: 0, colGrossExact: 0, adenGross: 0, sellFee: 0, adenNet: 0, memBought: 0, buyCost: 0, buyFee: 0, adenSpent: 0 };
+    const t = { memSold: 0, colFromMem: 0, memDirect: 0, directExact: 0, directGross: 0, directFee: 0, directNet: 0, colSold: 0, colGrossExact: 0, adenGross: 0, sellFee: 0, adenNet: 0, memBought: 0, buyCost: 0, buyFee: 0, adenSpent: 0 };
     let realized = 0;
     let costSold = 0;
-    let colKnown = 0;
+    // проданные за адену единицы (CoL и MEM) и та их часть, себестоимость которой известна
+    let soldUnits = 0;
+    let knownUnits = 0;
     let opCount = 0;
 
     const evs = (byCycle.get(cycle.id) ?? []).sort(cmpEvents);
@@ -471,7 +546,23 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
         t.memSold += op.qty;
         t.colFromMem += m.col;
         processed.mem += op.qty;
-        received.col += m.col;
+        recv.sellMem.col = roundCol(recv.sellMem.col + m.col);
+      } else if (op.type === 'sellMemAden') {
+        const k = take(mem, op.qty);
+        coverage = op.qty > 0 ? Math.min(1, k.kq / op.qty) : 0;
+        opCost = k.kc;
+        if (coverage > 1e-9) opRealized = m.net * coverage - k.kc;
+        realized += opRealized ?? 0;
+        costSold += k.kc;
+        soldUnits += op.qty;
+        knownUnits += op.qty * coverage;
+        t.memDirect += op.qty;
+        t.directExact += op.qty * op.price;
+        t.directGross += m.gross;
+        t.directFee += m.fee;
+        t.directNet += m.net;
+        processed.mem += op.qty;
+        recv.sellMem.aden += m.net;
       } else if (op.type === 'sellCol') {
         const k = take(col, op.qty);
         coverage = op.qty > 0 ? Math.min(1, k.kq / op.qty) : 0;
@@ -479,14 +570,15 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
         if (coverage > 1e-9) opRealized = m.net * coverage - k.kc;
         realized += opRealized ?? 0;
         costSold += k.kc;
-        colKnown += op.qty * coverage;
+        soldUnits += op.qty;
+        knownUnits += op.qty * coverage;
         t.colSold += op.qty;
         t.colGrossExact += op.qty * op.price;
         t.adenGross += m.gross;
         t.sellFee += m.fee;
         t.adenNet += m.net;
         processed.col += op.qty;
-        received.aden += m.net;
+        recv.sellCol.aden += m.net;
       } else {
         put(mem, op.qty, op.qty, m.net);
         t.memBought += op.qty;
@@ -494,7 +586,7 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
         t.buyFee += m.fee;
         t.adenSpent += m.net;
         processed.aden += m.net;
-        received.mem += op.qty;
+        recv.buyMem.mem += op.qty;
         lastBuy = { price: op.price, feePct: op.feePct };
       }
       const next = add(bal, m.d);
@@ -512,8 +604,8 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
     const base = cycle.base;
     const baseCapital = start[base] + flowsNet[base];
     const baseGrowth = trade[base];
-    const realizedKnown = t.colSold > EPS && colKnown > EPS;
-    const partial = realizedKnown && colKnown < t.colSold - 1e-6;
+    const realizedKnown = soldUnits > EPS && knownUnits > EPS;
+    const partial = realizedKnown && knownUnits < soldUnits - 1e-6;
     const realizedView = {
       profit: realizedKnown ? realized : null,
       partial,
@@ -541,8 +633,10 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
       }
     }
 
-    const stages = stagesOf(base, start, flowsNet, processed, received, lastBuy);
+    const stages = stagesOf(base, start, flowsNet, processed, recv, { mem: t.memDirect, aden: t.directNet }, lastBuy);
+    const opIds = new Set(events.flatMap((e) => (e.kind === 'op' ? [e.op.id] : [])));
     views.push({
+      forecasts: (cycle.forecasts ?? []).filter((f) => opIds.has(f.opId)),
       cycle,
       no,
       active,
@@ -556,6 +650,10 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
       opCount,
       memSold: t.memSold,
       colFromMem: roundCol(t.colFromMem),
+      memSoldDirect: t.memDirect,
+      directGross: t.directGross,
+      directFee: t.directFee,
+      directNet: t.directNet,
       colSold: roundCol(t.colSold),
       adenGross: t.adenGross,
       sellFee: t.sellFee,
@@ -566,13 +664,15 @@ export function simulate(l: Ledger, now = Date.now()): LedgerView {
       adenSpent: t.adenSpent,
       avg: {
         memCol: t.memSold > 0 ? t.colFromMem / t.memSold : null,
+        memAden: t.memDirect > 0 ? t.directExact / t.memDirect : null,
+        memAdenNet: t.memDirect > 0 ? t.directNet / t.memDirect : null,
         colGross: t.colSold > EPS ? t.colGrossExact / t.colSold : null,
         colNet: t.colSold > EPS ? t.adenNet / t.colSold : null,
         buy: t.memBought > 0 ? t.buyCost / t.memBought : null,
         buyWithFee: t.memBought > 0 ? t.adenSpent / t.memBought : null,
       },
-      fees: t.sellFee + t.buyFee,
-      turnover: t.adenGross + t.buyCost,
+      fees: t.sellFee + t.directFee + t.buyFee,
+      turnover: t.adenGross + t.directGross + t.buyCost,
       realized: realizedView,
       base,
       baseCapital,

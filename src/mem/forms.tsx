@@ -4,8 +4,28 @@ import { useCallback, useMemo, useState } from 'react';
 import { LIMITS } from './calc';
 import { fmtAden, fmtDecimal, fromDateTimeLocal, parseField, toDateTimeLocal, toField, type SanitizeOpts } from './format';
 import { useLedger } from './LedgerContext';
-import { ASSETS, OP_FROM, OP_LABEL, OP_SHORT, STAGE_ORDER, maxBuy, newOverdraws, opMath, roundCol, simulate, type Asset, type Flow, type FlowKind, type Ledger, type Op, type OpType } from './ledger';
+import {
+  ASSETS,
+  OP_FROM,
+  OP_LABEL,
+  OP_SHORT,
+  STAGE_OF,
+  STAGE_ORDER,
+  maxBuy,
+  newOverdraws,
+  opMath,
+  opOrder,
+  roundCol,
+  simulate,
+  type Asset,
+  type Flow,
+  type FlowKind,
+  type Ledger,
+  type Op,
+  type OpType,
+} from './ledger';
 import { ASSET_NAME, AssetDot, amt, opDefaults } from './parts';
+import type { ForecastDraft } from './routes';
 import { newId } from './storage';
 import { KV, Modal, NumField, Segmented, cx } from './ui';
 
@@ -16,11 +36,12 @@ const ADEN_AMOUNT: SanitizeOpts = { kind: 'int', maxDigits: LIMITS.capitalDigits
 const COL_PRICE: SanitizeOpts = { kind: 'decimal', maxDigits: LIMITS.colDigits, maxFrac: LIMITS.colFrac };
 const FEE: SanitizeOpts = { kind: 'decimal', maxDigits: 3, maxFrac: LIMITS.feeFrac };
 
+const fmtSigned = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + fmtAden(Math.abs(v));
 const qtyOpts = (a: Asset) => (a === 'col' ? COL_QTY : a === 'mem' ? MEM_QTY : ADEN_AMOUNT);
 const fieldOf = (v: number | null | undefined, kind: 'int' | 'decimal') => (v == null ? '' : toField(kind === 'decimal' ? roundCol(v) : v, kind));
 
 /** Дата и время операции: по умолчанию «сейчас». */
-function WhenField({ id, value, onChange, nowLabel = 'Сейчас' }: { id: string; value: string; onChange: (v: string) => void; nowLabel?: string }) {
+export function WhenField({ id, value, onChange, nowLabel = 'Сейчас' }: { id: string; value: string; onChange: (v: string) => void; nowLabel?: string }) {
   const [open, setOpen] = useState(value !== '');
   if (!open)
     return (
@@ -59,6 +80,16 @@ function QuickFill({ label, value, onPick }: { label: string; value: string; onP
   );
 }
 
+/** Черновик операции, перенесённый из анализатора маршрутов. Записывается только после подтверждения. */
+export interface OpDraft {
+  type: OpType;
+  qty: number;
+  price: number;
+  feePct: number;
+  /** Прогноз маршрута для введённых в форме количества, цены и комиссии — сохраняется в цикле вместе с операцией. */
+  forecastFor?: (qty: number, price: number, feePct: number) => ForecastDraft | null;
+}
+
 interface OpFormProps {
   /** Цикл, в который записывается операция. */
   cycleId: string;
@@ -66,34 +97,64 @@ interface OpFormProps {
   type?: OpType;
   /** Редактируемая операция. */
   op?: Op;
+  draft?: OpDraft;
   onClose: () => void;
 }
 
+const isSale = (t: OpType) => t === 'sellCol' || t === 'sellMemAden';
+const qtyKind = (t: OpType) => (t === 'sellCol' ? 'decimal' : 'int');
+const priceKind = (t: OpType) => (t === 'sellMem' ? 'decimal' : 'int');
+
+/** Выбор типа операции: 4 варианта, на узком экране — сеткой 2 × 2. */
+function TypePicker({ value, onChange, types }: { value: OpType; onChange: (t: OpType) => void; types: OpType[] }) {
+  return (
+    <div className={cx('grid gap-0.5 rounded-md border border-line bg-panel2 p-0.5', types.length > 3 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')} role="radiogroup" aria-label="Тип операции">
+      {types.map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="radio"
+          aria-checked={value === t}
+          title={OP_LABEL[t]}
+          onClick={() => onChange(t)}
+          className={cx('h-7 min-w-0 truncate rounded px-2 text-xs font-medium transition-colors', value === t ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg')}
+          data-testid={`type-${t}`}
+        >
+          {OP_SHORT[t]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Запись или правка фактической операции. Балансы обновляются только после подтверждения. */
-export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: OpFormProps) {
+export function OpForm({ cycleId, type: initialType = 'sellMem', op, draft, onClose }: OpFormProps) {
   const { ledger, view, apply, calcInputs } = useLedger();
   const l = ledger!;
   const cv = view!.cycles.find((c) => c.cycle.id === cycleId);
   const cycle = cv?.cycle;
-  const order = STAGE_ORDER[cycle?.base ?? 'mem'];
+  const base = cycle?.base ?? 'mem';
+  const order = opOrder(base);
 
   const init = (t: OpType) => {
     if (op && op.type === t) {
       const manual = t === 'sellMem' && op.col != null && Math.abs(op.col - roundCol(op.qty * op.price)) > 1e-9;
       return {
-        qty: fieldOf(op.qty, t === 'sellCol' ? 'decimal' : 'int'),
-        price: fieldOf(op.price, t === 'sellMem' ? 'decimal' : 'int'),
+        qty: fieldOf(op.qty, qtyKind(t)),
+        price: fieldOf(op.price, priceKind(t)),
         col: manual ? fieldOf(op.col, 'decimal') : '',
         manual,
         fee: fieldOf(op.feePct, 'decimal'),
       };
     }
+    if (draft && draft.type === t) return { qty: fieldOf(draft.qty, qtyKind(t)), price: fieldOf(draft.price, priceKind(t)), col: '', manual: false, fee: fieldOf(draft.feePct, 'decimal') };
     const d = opDefaults(t, l, calcInputs);
-    return { qty: '', price: fieldOf(d.price, t === 'sellMem' ? 'decimal' : 'int'), col: '', manual: false, fee: fieldOf(d.feePct, 'decimal') };
+    return { qty: '', price: fieldOf(d.price, priceKind(t)), col: '', manual: false, fee: fieldOf(d.feePct, 'decimal') };
   };
 
-  const [type, setType] = useState<OpType>(op?.type ?? initialType);
-  const [f, setF] = useState(() => init(op?.type ?? initialType));
+  const startType = op?.type ?? draft?.type ?? initialType;
+  const [type, setType] = useState<OpType>(startType);
+  const [f, setF] = useState(() => init(startType));
   const [date, setDate] = useState(op ? toDateTimeLocal(op.ts) : '');
   const [busy, setBusy] = useState(false);
 
@@ -127,6 +188,12 @@ export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: 
       }
     : null;
   const m = candidate ? opMath(candidate) : null;
+  // прогноз анализатора — для того, что действительно записывается (количество и цена из формы)
+  const forecast = useMemo(
+    () => (draft?.forecastFor && !op && candidate && type === draft.type ? draft.forecastFor(candidate.qty, candidate.price, candidate.feePct) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draft, op, type, candidate?.qty, candidate?.price, candidate?.feePct],
+  );
 
   // Пересчёт учёта с этой операцией: баланс после неё и возможный «минус»
   const preview = useMemo(() => {
@@ -141,8 +208,8 @@ export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: 
   // Сколько доступно для «Всё» / «Макс»: текущий баланс (+ то, что уже списано этой операцией при правке)
   const own = op && op.type === type ? (opMath(op).d[from] < 0 ? -opMath(op).d[from] : 0) : 0;
   let avail = Math.max(0, view!.balance[from] + own);
-  const stage = cv?.stages.find((s) => s.type === type);
-  if (!op && cv?.active && stage && order[0] === type && stage.remaining > 0) avail = Math.min(avail, stage.remaining);
+  const stage = cv?.stages.find((s) => s.type === STAGE_OF[type]);
+  if (!op && cv?.active && stage && STAGE_ORDER[base][0] === STAGE_OF[type] && stage.remaining > 0) avail = Math.min(avail, stage.remaining);
   const maxQty = type === 'buyMem' ? (price ? maxBuy(avail, price, fee < 100 ? fee : 0) : null) : avail;
 
   const set = (k: 'qty' | 'price' | 'col' | 'fee') => (v: string) =>
@@ -176,12 +243,16 @@ export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: 
     const saved: Op = { ...candidate, id: op?.id ?? newId() };
     const settings = { ...l.settings };
     if (type === 'sellCol') settings.sellFeePct = fee;
+    if (type === 'sellMemAden') settings.directFeePct = fee;
     if (type === 'buyMem') settings.buyFeePct = fee;
-    const next: Ledger = { ...l, settings, ops: op ? l.ops.map((o) => (o.id === op.id ? saved : o)) : [...l.ops, saved] };
+    // прогноз из анализатора сохраняется в цикле вместе с первой подтверждённой операцией
+    const fc = forecast ? { ...forecast, opId: saved.id } : null;
+    const cycles = fc ? l.cycles.map((c) => (c.id === cycleId ? { ...c, forecasts: [...(c.forecasts ?? []), fc] } : c)) : l.cycles;
+    const next: Ledger = { ...l, settings, cycles, ops: op ? l.ops.map((o) => (o.id === op.id ? saved : o)) : [...l.ops, saved] };
     const ok = await apply(next, { toast: op ? 'Операция изменена' : 'Операция записана', undo: true });
     setBusy(false);
     if (ok) onClose();
-  }, [candidate, preview, busy, op, l, type, fee, apply, onClose]);
+  }, [candidate, preview, busy, op, l, type, fee, apply, onClose, forecast, cycleId]);
 
   const colAuto = type === 'sellMem' && !f.manual && qty != null && price != null ? roundCol(qty * price) : null;
 
@@ -207,15 +278,17 @@ export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: 
           save();
         }}
       >
-        {!op && (
-          <Segmented
-            value={type}
-            onChange={switchType}
-            label="Тип операции"
-            size="sm"
-            options={order.map((t) => ({ value: t, label: OP_SHORT[t], title: OP_LABEL[t] }))}
-          />
+        {draft && !op && (
+          <div className="rounded-md border border-accent/40 bg-accent/[0.06] px-3 py-2 text-2xs leading-snug text-muted" data-testid="op-draft">
+            Подставлено из анализатора маршрутов. Проверьте количество и цену — операция запишется только после подтверждения.
+            {forecast && (
+              <span className="num mt-1 block text-fg" data-testid="op-draft-forecast">
+                Прогноз маршрута: выкуп {amt('mem', forecast.buyback)} ({fmtSigned(forecast.buyback - forecast.qty)}), прибыль цикла {amt('aden', forecast.profit, { plus: true })} — сохранится в цикле отдельно от факта.
+              </span>
+            )}
+          </div>
         )}
+        {!op && <TypePicker value={type} onChange={switchType} types={order} />}
         <div className="text-[13px] font-semibold" data-testid="op-title">
           {OP_LABEL[type]}
           {type === 'sellMem' && <span className="ml-2 text-2xs font-normal text-muted">без комиссии</span>}
@@ -225,7 +298,7 @@ export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: 
           <div className="col-span-2">
             <NumField
               id="op-qty"
-              label={type === 'sellCol' ? 'Количество CoL' : type === 'sellMem' ? 'Продано MEM' : 'Куплено MEM'}
+              label={type === 'sellCol' ? 'Количество CoL' : type === 'buyMem' ? 'Куплено MEM' : 'Продано MEM'}
               value={f.qty}
               onChange={set('qty')}
               opts={type === 'sellCol' ? COL_QTY : MEM_QTY}
@@ -235,7 +308,7 @@ export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: 
               hint={
                 maxQty != null && maxQty > 0 ? (
                   <span className="flex flex-wrap items-center gap-1.5">
-                    <QuickFill label={type === 'buyMem' ? 'Макс' : 'Всё'} value={fmtDecimal(maxQty, 4)} onPick={() => set('qty')(fieldOf(maxQty, type === 'sellCol' ? 'decimal' : 'int'))} />
+                    <QuickFill label={type === 'buyMem' ? 'Макс' : 'Всё'} value={fmtDecimal(maxQty, 4)} onPick={() => set('qty')(fieldOf(maxQty, qtyKind(type)))} />
                     <span>
                       на балансе {amt(from, avail)}
                     </span>
@@ -277,13 +350,13 @@ export function OpForm({ cycleId, type: initialType = 'sellMem', op, onClose }: 
             <div className="col-span-2">
               <NumField
                 id="op-fee"
-                label={type === 'sellCol' ? 'Комиссия продажи CoL' : 'Комиссия покупки MEM'}
+                label={type === 'sellCol' ? 'Комиссия продажи CoL' : type === 'sellMemAden' ? 'Комиссия прямой продажи MEM' : 'Комиссия покупки MEM'}
                 value={f.fee}
                 onChange={set('fee')}
                 opts={FEE}
                 suffix="%"
                 error={errors.fee}
-                hint={type === 'sellCol' ? '% от суммы продажи' : '% от стоимости покупки'}
+                hint={isSale(type) ? '% от суммы продажи' : '% от стоимости покупки'}
               />
             </div>
           )}
@@ -315,11 +388,12 @@ function OpPreview({ type, m, after, fee, qty }: { type: OpType; m: ReturnType<t
             <KV k="Средняя цена" v={`${fmtDecimal(qty ? m.col / qty : null, 4)} CoL за 1 MEM`} />
           </>
         )}
-        {type === 'sellCol' && (
+        {isSale(type) && (
           <>
             <KV k="Сумма продажи" v={amt('aden', m.gross)} testId="pv-gross" />
             <KV k={`Комиссия · ${fmtDecimal(fee, 2)}%`} v={amt('aden', -m.fee)} testId="pv-fee" />
             <KV k="Получено адены" v={amt('aden', m.net)} vClass="text-[17px] font-semibold text-fg" testId="pv-main" />
+            {type === 'sellMemAden' && <KV k="За 1 MEM после комиссии" v={amt('aden', qty ? m.net / qty : null)} testId="pv-unit" />}
           </>
         )}
         {type === 'buyMem' && (

@@ -16,7 +16,7 @@ function ledger(initial: Partial<Initial>, base: Cycle['base'] = 'mem'): Ledger 
     cycles: [{ id: 'c1', startTs: T0, endTs: null, base }],
     ops: [],
     flows: [],
-    settings: { buyFeePct: 2, sellFeePct: 3, ref: { mem: null, col: null } },
+    settings: { buyFeePct: 2, sellFeePct: 3, directFeePct: 3, ref: { mem: null, col: null } },
   };
 }
 
@@ -84,7 +84,7 @@ describe('пример из задания', () => {
     expect(c.memBought).toBe(206);
     expect(c.buyFee).toBe(28_840_000);
     expect(c.adenSpent).toBe(1_470_840_000);
-    expect(c.avg).toEqual({ memCol: 4, colGross: 1_900_000, colNet: 1_843_000, buy: 7_000_000, buyWithFee: 7_140_000 });
+    expect(c.avg).toEqual({ memCol: 4, memAden: null, memAdenNet: null, colGross: 1_900_000, colNet: 1_843_000, buy: 7_000_000, buyWithFee: 7_140_000 });
     expect(c.fees).toBe(74_440_000);
     expect(c.turnover).toBe(1_520_000_000 + 1_442_000_000);
   });
@@ -140,6 +140,112 @@ describe('пример из задания', () => {
     expect(k.value?.roiPct).toBeCloseTo(3.2543, 3);
     expect(k.realized.profit).toBeNull();
     expect(k.result?.basis).toBe('value');
+  });
+});
+
+describe('прямая продажа MEM за адену', () => {
+  it('комиссия 3% от суммы продажи, адена — вниз', () => {
+    const m = opMath({ type: 'sellMemAden', qty: 100, price: 7_500_000, feePct: 3 });
+    expect(m.gross).toBe(750_000_000);
+    expect(m.fee).toBe(22_500_000);
+    expect(m.net).toBe(727_500_000);
+    expect(m.d).toEqual({ mem: -100, col: 0, aden: 727_500_000 });
+    expect(opMath({ type: 'sellMemAden', qty: 3, price: 1_000_001, feePct: 2.5 }).net).toBe(2_925_002); // 2 925 002,925 → вниз
+  });
+
+  /** 200 MEM по 7 000 000: 100 через CoL, 100 напрямую, на всю адену — выкуп. */
+  function both(memCost: number | null = 7_000_000): Ledger {
+    const l = ledger({ mem: 200, memCost });
+    l.ops.push(op('c1', T0 + H, 'sellMem', 100, 4));
+    l.ops.push(op('c1', T0 + 2 * H, 'sellMemAden', 100, 7_500_000, 3));
+    l.ops.push(op('c1', T0 + 3 * H, 'sellCol', 400, 1_900_000, 3));
+    l.ops.push(op('c1', T0 + 4 * H, 'buyMem', 205, 7_000_000, 2));
+    return l;
+  }
+
+  it('оба маршрута в одном цикле: общий баланс и этапы', () => {
+    const c = simulate(both()).cycles[0];
+    expect(c.end).toEqual({ mem: 205, col: 0, aden: 1_000_000 });
+    expect(c.memSold).toBe(100);
+    expect(c.memSoldDirect).toBe(100);
+    expect(c.directNet).toBe(727_500_000);
+    expect(c.adenNet).toBe(737_200_000);
+    expect(c.avg.memAden).toBe(7_500_000);
+    expect(c.avg.memAdenNet).toBe(7_275_000);
+    expect(c.fees).toBe(22_800_000 + 22_500_000 + 28_700_000);
+    expect(c.turnover).toBe(760_000_000 + 750_000_000 + 1_435_000_000);
+    const [s1, s2, s3] = c.stages;
+    expect([s1.type, s1.pool, s1.processed, s1.received, s1.state]).toEqual(['sellMem', 200, 200, 400, 'done']);
+    expect(s1.direct).toEqual({ mem: 100, aden: 727_500_000 });
+    expect([s2.pool, s2.state]).toEqual([400, 'done']);
+    // выкуп — на адену с обоих маршрутов
+    expect(s3.pool).toBe(737_200_000 + 727_500_000);
+    expect(s3.state).toBe('done');
+    expect(c.baseGrowth).toBe(5);
+  });
+
+  it('прибыль реализуется по каждой единице один раз — без двойного учёта', () => {
+    const c = simulate(both()).cycles[0];
+    // CoL-маршрут: 737 200 000 − 700 000 000; прямой: 727 500 000 − 700 000 000
+    expect(c.realized.profit).toBeCloseTo(37_200_000 + 27_500_000, 3);
+    expect(c.realized.costSold).toBeCloseTo(1_400_000_000, 3);
+    expect(c.realized.partial).toBe(false);
+    const rows = c.events.filter((e) => e.kind === 'op' && e.realized != null);
+    expect(rows.map((e) => e.kind === 'op' && e.op.type)).toEqual(['sellMemAden', 'sellCol']);
+    // купленные MEM получают себестоимость покупки
+    expect(simulate(both()).memCost).toBeCloseTo(7_140_000, 6);
+  });
+
+  it('без себестоимости — прибыль не выдумывается, статистика видит прямые продажи', () => {
+    const v = simulate(both(null));
+    expect(v.cycles[0].realized.profit).toBeNull();
+    const st = ledgerStats(v, { mem: null, col: null }, T0 + 10 * H);
+    expect(st.memSoldDirect).toBe(100);
+    expect(st.memUnknown).toBe(100);
+    expect(st.colUnknown).toBe(400);
+    expect(st.hasRealized).toBe(false);
+  });
+
+  it('все MEM проданы напрямую — этап продажи CoL не требуется', () => {
+    const l = ledger({ mem: 200 });
+    l.ops.push(op('c1', T0 + H, 'sellMemAden', 200, 7_500_000, 3));
+    const c = simulate(l).cycles[0];
+    expect(c.stages.map((s) => s.state)).toEqual(['done', 'done', 'todo']);
+    expect(c.stages[1].pool).toBe(0);
+    expect(c.stages[2].pool).toBe(1_455_000_000);
+    expect(c.end).toEqual({ mem: 0, col: 0, aden: 1_455_000_000 });
+  });
+
+  it('цикл с CoL: адена от прямой продажи в конце не увеличивает этап выкупа', () => {
+    const l = ledger({ col: 100 }, 'col');
+    l.ops.push(op('c1', T0 + H, 'sellCol', 100, 1_900_000, 0));
+    l.ops.push(op('c1', T0 + 2 * H, 'buyMem', 27, 7_000_000, 0));
+    l.ops.push(op('c1', T0 + 3 * H, 'sellMemAden', 27, 7_100_000, 0));
+    const c = simulate(l).cycles[0];
+    expect(c.stages.map((s) => s.type)).toEqual(['sellCol', 'buyMem', 'sellMem']);
+    expect(c.stages[1].pool).toBe(190_000_000);
+    expect(c.stages[2].direct).toEqual({ mem: 27, aden: 191_700_000 });
+  });
+
+  it('прежние данные: комиссия прямой продажи — как у продажи CoL; прогноз проверяется', () => {
+    const raw = JSON.parse(JSON.stringify(example()));
+    delete raw.settings.directFeePct;
+    const opId = raw.ops.find((o: Op) => o.cycleId === raw.cycles[0].id).id;
+    const fc = { opId, ts: T0, route: 'col', qty: 200, net: 1_474_400_000, buyback: 206, remainder: 3_560_000, profit: 46_400_000, roiPct: 3.25 };
+    raw.cycles[0].forecasts = [fc, { ...fc, opId: 'нет-такой-операции' }, { ...fc, route: 'boat' }];
+    const r = sanitizeLedger(raw);
+    expect(r.ledger!.settings.directFeePct).toBe(3);
+    // остаётся только прогноз существующей операции этого цикла
+    expect(r.ledger!.cycles[0].forecasts).toEqual([fc]);
+    expect(simulate(r.ledger!).cycles[0].forecasts).toEqual([fc]);
+    // удалённая операция уносит свой прогноз
+    const noOp = simulate({ ...r.ledger!, ops: r.ledger!.ops.filter((o) => o.id !== opId) });
+    expect(noOp.cycles[0].forecasts).toEqual([]);
+    raw.cycles[0].forecasts = [{ ts: T0, route: 'boat', qty: 200 }];
+    raw.ops.push({ id: 'x1', cycleId: raw.cycles[0].id, ts: T0 + H, type: 'sellMemAden', qty: 1.5, price: 7_000_000, feePct: 3 });
+    const r2 = sanitizeLedger(raw);
+    expect(r2.ledger!.cycles[0].forecasts).toBeUndefined();
+    expect(r2.dropped).toBe(1); // дробное количество MEM
   });
 });
 

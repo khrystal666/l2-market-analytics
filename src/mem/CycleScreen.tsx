@@ -44,7 +44,7 @@ const field = (v: number, a: Asset) => toField(a === 'col' ? Math.round(v * 1e4)
 export function CycleScreen({ go }: { go: (t: Tab) => void }) {
   const { ledger, view } = useLedger();
   if (!ledger || !view) return <Setup go={go} />;
-  if (view.active) return <ActiveCycle cv={view.active} view={view} />;
+  if (view.active) return <ActiveCycle cv={view.active} view={view} go={go} />;
   return <NextCycle view={view} />;
 }
 
@@ -67,7 +67,7 @@ function StageOrder({ base, className }: { base: Asset; className?: string }) {
 
 function Setup({ go }: { go: (t: Tab) => void }) {
   const { apply, calcInputs } = useLedger();
-  const [f, setF] = useState({ mem: '', col: '', aden: '', memCost: '', buyFee: calcInputs.buyFeePct || '0', sellFee: calcInputs.sellFeePct || '0' });
+  const [f, setF] = useState({ mem: '', col: '', aden: '', memCost: '', buyFee: calcInputs.buyFeePct || '0', sellFee: calcInputs.sellFeePct || '0', directFee: '' });
   const [picked, setPicked] = useState<Asset | null>(null);
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
   const bal: Bal = { mem: parseField(f.mem) ?? 0, col: parseField(f.col) ?? 0, aden: parseField(f.aden) ?? 0 };
@@ -76,8 +76,10 @@ function Setup({ go }: { go: (t: Tab) => void }) {
   const memCost = parseField(f.memCost);
   const buyFee = parseField(f.buyFee) ?? 0;
   const sellFee = parseField(f.sellFee) ?? 0;
+  // пусто — как у продажи CoL
+  const directFee = parseField(f.directFee) ?? sellFee;
   const feeErr = (v: number) => (v >= 100 ? 'Комиссия должна быть меньше 100%' : null);
-  const valid = !empty && buyFee < 100 && sellFee < 100 && (memCost == null || memCost > 0);
+  const valid = !empty && buyFee < 100 && sellFee < 100 && directFee < 100 && (memCost == null || memCost > 0);
 
   const start = () => {
     if (!valid) return;
@@ -87,7 +89,7 @@ function Setup({ go }: { go: (t: Tab) => void }) {
       cycles: [{ id: newId(), startTs: now, endTs: null, base }],
       ops: [],
       flows: [],
-      settings: { buyFeePct: buyFee, sellFeePct: sellFee, ref: { mem: null, col: null } },
+      settings: { buyFeePct: buyFee, sellFeePct: sellFee, directFeePct: directFee, ref: { mem: null, col: null } },
     };
     apply(l, { toast: 'Цикл №1 начат' });
   };
@@ -126,6 +128,19 @@ function Setup({ go }: { go: (t: Tab) => void }) {
           <div className="col-span-2 min-[380px]:col-span-1">
             <NumField id="s-sellfee" label="Комиссия продажи CoL" value={f.sellFee} onChange={set('sellFee')} opts={FEE} suffix="%" error={feeErr(sellFee)} hint="% от продажи" />
           </div>
+          <div className="col-span-2 min-[380px]:col-span-1">
+            <NumField
+              id="s-directfee"
+              label="Комиссия прямой продажи MEM"
+              value={f.directFee}
+              onChange={set('directFee')}
+              opts={FEE}
+              suffix="%"
+              placeholder={f.sellFee || '0'}
+              error={feeErr(directFee)}
+              hint={f.directFee === '' ? 'как у продажи CoL' : '% от продажи MEM за адену'}
+            />
+          </div>
         </div>
 
         <div className="mt-4">
@@ -158,7 +173,7 @@ function Setup({ go }: { go: (t: Tab) => void }) {
 // ───────── Активный цикл ─────────
 
 const STATE_LABEL: Record<Stage['state'], string> = { waiting: 'Ожидает', todo: 'Не начат', active: 'В процессе', done: 'Завершён' };
-const ACTION_LABEL: Record<OpType, string> = { sellMem: 'Продать MEM', sellCol: 'Продать CoL', buyMem: 'Купить MEM' };
+const ACTION_LABEL: Record<OpType, string> = { sellMem: 'Продать MEM за CoL', sellMemAden: 'За адену', sellCol: 'Продать CoL', buyMem: 'Купить MEM' };
 
 function pendingText(s: Stage, view: LedgerView): string {
   if (s.type === 'sellMem') return `продать ${amt('mem', s.remaining)}`;
@@ -167,13 +182,15 @@ function pendingText(s: Stage, view: LedgerView): string {
   return `потратить ${amt('aden', s.remaining)}${q ? ` (≈ ${amt('mem', q)})` : ''}`;
 }
 
-function StageCard({ s, i, cv, view, primary, onRecord }: { s: Stage; i: number; cv: CycleView; view: LedgerView; primary: boolean; onRecord: () => void }) {
+function StageCard({ s, i, cv, view, primary, onRecord, onRoutes }: { s: Stage; i: number; cv: CycleView; view: LedgerView; primary: boolean; onRecord: (t: OpType) => void; onRoutes: () => void }) {
   const unitFrom = s.from;
   let line1: string;
   let line2: string;
+  let line3: string | null = null;
   if (s.type === 'sellMem') {
     line1 = `Продано ${amt('mem', s.processed)} из ${amt('mem', s.pool)}`;
-    line2 = `Получено ${amt('col', s.received)}${cv.avg.memCol != null ? ` · ср. ${fmtDecimal(cv.avg.memCol, 4)} CoL` : ''}`;
+    line2 = cv.memSold > 0 ? `За CoL: ${amt('mem', cv.memSold)} → ${amt('col', s.received)}${cv.avg.memCol != null ? ` · ср. ${fmtDecimal(cv.avg.memCol, 4)} CoL` : ''}` : `Получено ${amt('col', s.received)}`;
+    if (s.direct && s.direct.mem > 0) line3 = `Напрямую: ${amt('mem', s.direct.mem)} → ${amt('aden', s.direct.aden)}${cv.avg.memAden != null ? ` · ср. ${amt('aden', cv.avg.memAden)}` : ''}`;
   } else if (s.type === 'sellCol') {
     line1 = `Продано ${amt('col', s.processed)} из ${amt('col', s.pool)}`;
     line2 = `Получено ${amt('aden', s.received)}${cv.avg.colGross != null ? ` · ср. ${amt('aden', cv.avg.colGross)}` : ''}`;
@@ -182,7 +199,9 @@ function StageCard({ s, i, cv, view, primary, onRecord }: { s: Stage; i: number;
     line2 = `Выкуплено ${amt('mem', s.received)}${cv.avg.buyWithFee != null ? ` · ${amt('aden', cv.avg.buyWithFee)} за 1 с комиссией` : ''}`;
   }
   const rest =
-    s.state === 'done'
+    s.state === 'done' && s.pool <= 1e-9 && s.processed <= 1e-9
+      ? 'не требуется'
+      : s.state === 'done'
       ? s.remaining > 1e-9
         ? `остаток ${amt(unitFrom, s.remaining)} — ${s.from === 'aden' ? 'меньше цены 1 MEM' : 'меньше 1 шт.'}`
         : 'остатка нет'
@@ -206,19 +225,40 @@ function StageCard({ s, i, cv, view, primary, onRecord }: { s: Stage; i: number;
       <div className="num mt-1.5 space-y-0.5 text-xs">
         <div>{line1}</div>
         <div className="text-muted">{line2}</div>
+        {line3 && (
+          <div className="text-muted" data-testid="stage-direct">
+            {line3}
+          </div>
+        )}
         <div className={cx(s.state === 'done' ? 'text-up' : s.state === 'waiting' ? 'text-muted' : 'text-warn')} data-testid="stage-rest">
           {rest}
         </div>
       </div>
       {s.state === 'done' ? (
-        <button type="button" className="btn btn-ghost btn-sm -mb-1 mt-1 -ml-2" onClick={onRecord} data-testid={`record-${s.type}`}>
+        <button type="button" className="btn btn-ghost btn-sm -mb-1 mt-1 -ml-2" onClick={() => onRecord(s.type)} data-testid={`record-${s.type}`}>
           <Icon name="plus" size={14} />
           Ещё сделка
         </button>
+      ) : s.type === 'sellMem' ? (
+        <div className="mt-2 flex gap-2">
+          <button type="button" className={cx('btn h-9 min-w-0 flex-[3]', primary && 'btn-primary')} onClick={() => onRecord('sellMem')} data-testid="record-sellMem">
+            <Icon name="plus" size={14} />
+            {ACTION_LABEL.sellMem}
+          </button>
+          <button type="button" className="btn h-9 min-w-0 flex-[2]" onClick={() => onRecord('sellMemAden')} data-testid="record-sellMemAden" title="Продажа MEM напрямую за адену">
+            {ACTION_LABEL.sellMemAden}
+          </button>
+        </div>
       ) : (
-        <button type="button" className={cx('btn mt-2 h-9 w-full', primary && 'btn-primary')} onClick={onRecord} data-testid={`record-${s.type}`}>
+        <button type="button" className={cx('btn mt-2 h-9 w-full', primary && 'btn-primary')} onClick={() => onRecord(s.type)} data-testid={`record-${s.type}`}>
           <Icon name="plus" size={14} />
           {ACTION_LABEL[s.type]}
+        </button>
+      )}
+      {s.type === 'sellMem' && s.state !== 'done' && (
+        <button type="button" className="btn btn-ghost btn-sm -mb-1 mt-1 -ml-2 text-muted" onClick={onRoutes} data-testid="stage-routes">
+          <Icon name="route" size={14} />
+          Какой маршрут выгоднее?
         </button>
       )}
     </li>
@@ -259,7 +299,7 @@ function BalanceCard({ cv, view }: { cv: CycleView; view: LedgerView }) {
   );
 }
 
-function ActiveCycle({ cv, view }: { cv: CycleView; view: LedgerView }) {
+function ActiveCycle({ cv, view, go }: { cv: CycleView; view: LedgerView; go: (t: Tab) => void }) {
   const { ledger, apply } = useLedger();
   const now = useNow(30000);
   const [opType, setOpType] = useState<OpType | null>(null);
@@ -338,7 +378,7 @@ function ActiveCycle({ cv, view }: { cv: CycleView; view: LedgerView }) {
           )}
           <ol className="grid grid-cols-1 gap-2 xl:grid-cols-3">
             {cv.stages.map((s, i) => (
-              <StageCard key={s.type} s={s} i={i} cv={cv} view={view} primary={s === firstOpen} onRecord={() => setOpType(s.type)} />
+              <StageCard key={s.type} s={s} i={i} cv={cv} view={view} primary={s === firstOpen} onRecord={setOpType} onRoutes={() => go('routes')} />
             ))}
           </ol>
         </Panel>
@@ -361,7 +401,7 @@ function ActiveCycle({ cv, view }: { cv: CycleView; view: LedgerView }) {
         <Panel title="Итоги цикла">
           <CycleNumbers cv={{ ...cv, durationMs: now - cv.cycle.startTs }} />
           <dl className="mt-3 border-t border-line/70 pt-2 text-xs">
-            <KV k="Реализованная прибыль" v={cv.realized.profit != null ? amt('aden', cv.realized.profit, { plus: true }) + (cv.realized.partial ? '*' : '') : cv.colSold > 0 ? 'себестоимость неизвестна' : '—'} testId="active-realized" />
+            <KV k="Реализованная прибыль" v={cv.realized.profit != null ? amt('aden', cv.realized.profit, { plus: true }) + (cv.realized.partial ? '*' : '') : cv.colSold > 0 || cv.memSoldDirect > 0 ? 'себестоимость неизвестна' : '—'} testId="active-realized" />
             <KV k={`Прирост ${ASSET_UNIT[cv.base]} на сейчас`} v={<Delta asset={cv.base} v={cv.baseGrowth} />} />
           </dl>
         </Panel>

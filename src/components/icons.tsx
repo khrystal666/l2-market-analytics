@@ -30,6 +30,7 @@ const P: Record<string, string> = {
   pin: 'M12 17v5M9 3h6l-1 6 4 4H6l4-4z',
   chevron: 'M9 6l6 6-6 6',
   back: 'M15 6l-6 6 6 6',
+  route: 'M12 22v-8l-7-7M5 12V7h5M12 14l7-7M14 7h5v5',
   refresh: 'M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5',
 };
 

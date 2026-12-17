@@ -1,7 +1,8 @@
 // Хранение учёта торговых циклов в localStorage, проверка загруженных данных,
 // резервная копия всех данных приложения в JSON.
 
-import { ASSETS, type Asset, type Cycle, type Flow, type Initial, type Ledger, type Op, type OpType, type RefPrices, type Settings } from './ledger';
+import { ASSETS, type Asset, type Cycle, type Flow, type Forecast, type Initial, type Ledger, type Op, type OpType, type RefPrices, type Settings } from './ledger';
+import { sanitizeRouteStore, type RouteStore } from './routeLog';
 import { has, read, remove, sanitizeDeals, sanitizeInputs, write, type Deal, type Inputs } from './storage';
 
 export const KEY_LEDGER = 'memcalc.ledger.v1';
@@ -16,7 +17,7 @@ const nonNegInt = (v: unknown): v is number => nonNeg(v) && Number.isInteger(v);
 const isFee = (v: unknown): v is number => fin(v) && v >= 0 && v < 100;
 const isTs = (v: unknown): v is number => posInt(v) && v > 946684800000; // после 2000 года
 const isAsset = (v: unknown): v is Asset => ASSETS.includes(v as Asset);
-const OP_TYPES: OpType[] = ['sellMem', 'sellCol', 'buyMem'];
+const OP_TYPES: OpType[] = ['sellMem', 'sellMemAden', 'sellCol', 'buyMem'];
 /** Не больше 4 знаков после запятой (количество CoL, цена MEM в CoL). */
 const frac4 = (v: number) => Math.abs(Math.round(v * 1e4) - v * 1e4) < 1e-6;
 
@@ -33,7 +34,33 @@ function sanitizeInitial(raw: unknown): Initial | null {
 
 function sanitizeSettings(raw: unknown): Settings {
   const o = isObj(raw) ? raw : {};
-  return { buyFeePct: isFee(o.buyFeePct) ? o.buyFeePct : 0, sellFeePct: isFee(o.sellFeePct) ? o.sellFeePct : 0, ref: sanitizeRef(o.ref) };
+  const sellFeePct = isFee(o.sellFeePct) ? o.sellFeePct : 0;
+  return {
+    buyFeePct: isFee(o.buyFeePct) ? o.buyFeePct : 0,
+    sellFeePct,
+    // учёт прежней версии: комиссия прямой продажи MEM по умолчанию как у продажи CoL
+    directFeePct: isFee(o.directFeePct) ? o.directFeePct : sellFeePct,
+    ref: sanitizeRef(o.ref),
+  };
+}
+
+const MAX_FORECASTS = 100;
+
+function sanitizeForecast(raw: unknown): Forecast | null {
+  if (!isObj(raw)) return null;
+  const { opId, ts, route, qty, net, buyback, remainder, profit, roiPct } = raw;
+  if (!isStr(opId) || !isTs(ts) || (route !== 'col' && route !== 'direct') || !posInt(qty) || !nonNegInt(net) || !nonNegInt(buyback) || !nonNeg(remainder) || !fin(profit)) return null;
+  return { opId, ts, route, qty, net, buyback, remainder, profit, roiPct: fin(roiPct) ? roiPct : null };
+}
+
+function sanitizeForecasts(raw: unknown): Forecast[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Forecast[] = [];
+  for (const r of raw) {
+    const f = sanitizeForecast(r);
+    if (f && !out.some((x) => x.opId === f.opId)) out.push(f);
+  }
+  return out.slice(-MAX_FORECASTS);
 }
 
 function sanitizeOp(raw: unknown, cycles: Set<string>): Op | null {
@@ -91,6 +118,8 @@ export function sanitizeLedger(raw: unknown): SanitizeReport {
     ids.add(c.id);
     const cycle: Cycle = { id: c.id, startTs: c.startTs, endTs: isTs(c.endTs) ? Math.max(c.endTs, c.startTs) : null, base: c.base };
     if (c.ref !== undefined) cycle.ref = sanitizeRef(c.ref);
+    const fc = sanitizeForecasts(c.forecasts);
+    if (fc.length) cycle.forecasts = fc;
     cycles.push(cycle);
   }
   if (!cycles.length) return { ledger: null, dropped };
@@ -111,6 +140,14 @@ export function sanitizeLedger(raw: unknown): SanitizeReport {
     const f = sanitizeFlow(r, ids);
     if (!f || seen.has(f.id)) dropped++;
     else (seen.add(f.id), flows.push(f));
+  }
+  // прогноз хранится, только пока есть операция цикла, с которой он записан
+  for (const c of cycles) {
+    if (!c.forecasts) continue;
+    const own = new Set(ops.filter((o) => o.cycleId === c.id).map((o) => o.id));
+    const kept = c.forecasts.filter((f) => own.has(f.opId));
+    if (kept.length) c.forecasts = kept;
+    else delete c.forecasts;
   }
   return { ledger: { initial, cycles, ops, flows, settings: sanitizeSettings(raw.settings) }, dropped };
 }
@@ -135,14 +172,25 @@ export interface Backup {
   exportedAt: string;
   ledger: Ledger | null;
   calculator: { inputs: Inputs; deals: Deal[] };
+  /** Анализатор маршрутов: поля и снимки цен (в копиях прежних версий отсутствует). */
+  routes?: RouteStore | null;
 }
 
-export function buildBackup(ledger: Ledger | null, inputs: Inputs, deals: Deal[], now = Date.now()): Backup {
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date(now).toISOString(), ledger, calculator: { inputs, deals } };
+export function buildBackup(ledger: Ledger | null, inputs: Inputs, deals: Deal[], now = Date.now(), routes: RouteStore | null = null): Backup {
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date(now).toISOString(), ledger, calculator: { inputs, deals }, routes };
 }
 
 export type ParsedBackup =
-  | { ok: true; ledger: Ledger | null; inputs: Inputs; deals: Deal[]; exportedAt: string | null; dropped: number }
+  | {
+      ok: true;
+      ledger: Ledger | null;
+      inputs: Inputs;
+      deals: Deal[];
+      /** undefined — в копии нет данных анализатора (копия прежней версии): текущие остаются. */
+      routes: RouteStore | null | undefined;
+      exportedAt: string | null;
+      dropped: number;
+    }
   | { ok: false; error: string };
 
 /** Разбор файла резервной копии с проверкой всех записей. */
@@ -166,7 +214,14 @@ export function parseBackup(text: string): ParsedBackup {
   const calc = isObj(raw.calculator) ? raw.calculator : {};
   const deals = sanitizeDeals(calc.deals);
   dropped += Array.isArray(calc.deals) ? calc.deals.length - deals.length : 0;
-  return { ok: true, ledger, inputs: sanitizeInputs(calc.inputs), deals, exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : null, dropped };
+  let routes: RouteStore | null | undefined;
+  if (raw.routes === null) routes = null;
+  else if (raw.routes !== undefined) {
+    const r = sanitizeRouteStore(raw.routes);
+    routes = r.store;
+    dropped += r.dropped;
+  }
+  return { ok: true, ledger, inputs: sanitizeInputs(calc.inputs), deals, routes, exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : null, dropped };
 }
 
 export const hasLedger = () => has(KEY_LEDGER);

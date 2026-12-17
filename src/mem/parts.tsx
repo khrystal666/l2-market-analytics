@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { fmtAmount, fmtDecimal, parseField } from './format';
-import { ASSET_UNIT, OP_FROM, type Asset, type Ledger, type Op, type OpType } from './ledger';
+import { ASSET_UNIT, OP_FROM, feeOf, type Asset, type Ledger, type Op, type OpType } from './ledger';
+import { loadRoutes } from './routeLog';
 import type { Inputs } from './storage';
 import { cx } from './ui';
 
@@ -56,14 +57,17 @@ export function lastOp(l: Ledger, type: OpType, exceptId?: string): Op | null {
 
 /**
  * Значения по умолчанию для новой операции: цена — из последней такой же сделки
- * (а пока сделок не было — из калькулятора), комиссия — из настроек.
+ * (а пока сделок не было — из калькулятора; цена прямой продажи — из анализатора маршрутов),
+ * комиссия — из настроек.
  */
 export function opDefaults(type: OpType, l: Ledger, calc: Inputs): { price: number | null; feePct: number } {
   const last = lastOp(l, type);
-  const fromCalc = type === 'sellMem' ? parseField(calc.memColPrice) : type === 'sellCol' ? parseField(calc.colPrice) : parseField(calc.buyPrice);
-  const price = last ? last.price : fromCalc && fromCalc > 0 ? fromCalc : null;
-  const feePct = type === 'sellCol' ? l.settings.sellFeePct : type === 'buyMem' ? l.settings.buyFeePct : 0;
-  return { price, feePct };
+  const raw =
+    type === 'sellMem' ? calc.memColPrice : type === 'sellCol' ? calc.colPrice : type === 'buyMem' ? calc.buyPrice : (loadRoutes()?.fields.direct ?? '');
+  const fromCalc = parseField(raw);
+  const okFallback = fromCalc != null && fromCalc > 0 && (type !== 'sellMemAden' || Number.isInteger(fromCalc));
+  const price = last ? last.price : okFallback ? fromCalc : null;
+  return { price, feePct: feeOf(type, l.settings) };
 }
 
 export const opFrom = (t: OpType) => OP_FROM[t];

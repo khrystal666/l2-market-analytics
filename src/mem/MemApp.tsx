@@ -7,14 +7,16 @@ import { CyclesHistory } from './CyclesHistory';
 import { DataScreen } from './DataScreen';
 import { fmtAden, fmtPct } from './format';
 import { LedgerProvider, useLedger } from './LedgerContext';
+import { RoutesScreen } from './RoutesScreen';
 import { StatsScreen } from './StatsScreen';
 import { KEY_DEALS, loadDeals, loadInputs, saveDeals, saveInputs, storageAvailable, type Deal, type Inputs } from './storage';
 import { Toast, cx, tone } from './ui';
 
-export type Tab = 'cycle' | 'history' | 'stats' | 'calc' | 'data';
+export type Tab = 'cycle' | 'routes' | 'history' | 'stats' | 'calc' | 'data';
 
 const TABS: { id: Tab; label: string; short: string; icon: IconName }[] = [
   { id: 'cycle', label: 'Текущий цикл', short: 'Цикл', icon: 'refresh' },
+  { id: 'routes', label: 'Маршруты', short: 'Маршруты', icon: 'route' },
   { id: 'history', label: 'История циклов', short: 'История', icon: 'list' },
   { id: 'stats', label: 'Статистика', short: 'Статистика', icon: 'compare' },
   { id: 'calc', label: 'Калькулятор', short: 'Калькулятор', icon: 'calc' },
@@ -102,6 +104,7 @@ export function MemApp() {
     <LedgerProvider persist={persist} calcInputs={f}>
       <Shell tab={tab} go={go} f={f} persist={persist} calcSaveFailed={saveFailed}>
         {tab === 'cycle' && <CycleScreen go={go} />}
+        {tab === 'routes' && <RoutesScreen go={go} persist={persist} />}
         {tab === 'history' && <CyclesHistory go={go} />}
         {tab === 'stats' && <StatsScreen go={go} />}
         {tab === 'calc' && <CalcScreenWithToast f={f} setF={setF} deals={deals} commit={commitDeals} />}
@@ -134,7 +137,7 @@ function Shell({ tab, go, f, persist, calcSaveFailed, children }: { tab: Tab; go
             <h1 className="truncate text-[14px] font-semibold">
               MEM <span className="hidden min-[360px]:inline">Trading </span>Calculator
             </h1>
-            <div className="hidden truncate text-2xs text-muted sm:block">{tab === 'calc' ? 'Адена → MEM → CoL → Адена' : 'MEM → CoL → Адена → MEM'}</div>
+            <div className="hidden truncate text-2xs text-muted sm:block">{tab === 'calc' ? 'Адена → MEM → CoL → Адена' : tab === 'routes' ? 'Через CoL или напрямую за адену' : 'MEM → CoL → Адена → MEM'}</div>
           </div>
           {/* ПК: вкладки в шапке */}
           <nav className="ml-4 hidden items-center gap-0.5 lg:flex" aria-label="Разделы">
@@ -163,6 +166,18 @@ function Shell({ tab, go, f, persist, calcSaveFailed, children }: { tab: Tab; go
               L2 Market Analytics →
             </a>
           )}
+          {/* Телефон и планшет: «Данные» (настройки, резервная копия) — в шапке, внизу остаются 5 вкладок */}
+          <button
+            type="button"
+            onClick={() => go('data')}
+            aria-label="Данные: настройки и резервная копия"
+            aria-current={tab === 'data' ? 'page' : undefined}
+            title="Данные: настройки и резервная копия"
+            data-testid="nav-data"
+            className={cx('-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-md lg:hidden', tab === 'calc' ? 'ml-1' : 'ml-auto', tab === 'data' ? 'bg-panel2 text-accent' : 'text-muted hover:text-fg')}
+          >
+            <Icon name="settings" size={19} />
+          </button>
         </div>
       </header>
 
@@ -178,7 +193,7 @@ function Shell({ tab, go, f, persist, calcSaveFailed, children }: { tab: Tab; go
       {/* Телефон и планшет: вкладки внизу экрана */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-panel/95 backdrop-blur lg:hidden" style={{ paddingBottom: 'var(--sab)' }} aria-label="Разделы">
         <div className="mx-auto grid h-14 max-w-[640px] grid-cols-5">
-          {TABS.map((x) => (
+          {TABS.filter((x) => x.id !== 'data').map((x) => (
             <button
               key={x.id}
               type="button"

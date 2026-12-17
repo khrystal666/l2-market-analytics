@@ -9,7 +9,8 @@ import { useLedger } from './LedgerContext';
 import type { Flow, FlowKind, Ledger } from './ledger';
 import { buildBackup, parseBackup, type ParsedBackup } from './ledgerStore';
 import { AssetDot, amt, lastOp } from './parts';
-import type { Deal, Inputs } from './storage';
+import { KEY_ROUTES, loadRoutes, saveRoutes } from './routeLog';
+import { remove, type Deal, type Inputs } from './storage';
 import { DeleteButton, EditButton, KV, Modal, NumField, Panel, cx } from './ui';
 
 const PRICE: SanitizeOpts = { kind: 'int', maxDigits: LIMITS.adenDigits };
@@ -52,13 +53,14 @@ export function DataScreen({ inputs, deals, onImported }: { inputs: Inputs; deal
 function SettingsPanel({ l }: { l: Ledger }) {
   const { apply } = useLedger();
   const s = l.settings;
-  const [f, setF] = useState({ buy: toField(s.buyFeePct, 'decimal'), sell: toField(s.sellFeePct, 'decimal'), mem: intField(s.ref.mem), col: intField(s.ref.col) });
+  const [f, setF] = useState({ buy: toField(s.buyFeePct, 'decimal'), sell: toField(s.sellFeePct, 'decimal'), direct: toField(s.directFeePct, 'decimal'), mem: intField(s.ref.mem), col: intField(s.ref.col) });
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
   const buy = parseField(f.buy) ?? 0;
   const sell = parseField(f.sell) ?? 0;
-  const next = { buyFeePct: buy, sellFeePct: sell, ref: { mem: parseField(f.mem) || null, col: parseField(f.col) || null } };
-  const changed = JSON.stringify(next) !== JSON.stringify(s);
-  const valid = buy < 100 && sell < 100;
+  const direct = parseField(f.direct) ?? 0;
+  const next = { buyFeePct: buy, sellFeePct: sell, directFeePct: direct, ref: { mem: parseField(f.mem) || null, col: parseField(f.col) || null } };
+  const changed = next.buyFeePct !== s.buyFeePct || next.sellFeePct !== s.sellFeePct || next.directFeePct !== s.directFeePct || next.ref.mem !== s.ref.mem || next.ref.col !== s.ref.col;
+  const valid = buy < 100 && sell < 100 && direct < 100;
   const lastMem = lastOp(l, 'buyMem')?.price ?? null;
   const lastCol = lastOp(l, 'sellCol')?.price ?? null;
 
@@ -70,6 +72,9 @@ function SettingsPanel({ l }: { l: Ledger }) {
         </div>
         <div className="col-span-2 min-[380px]:col-span-1">
           <NumField id="d-sellfee" label="Комиссия продажи CoL" value={f.sell} onChange={set('sell')} opts={FEE} suffix="%" error={sell >= 100 ? 'Меньше 100%' : null} hint="подставляется в новые продажи" />
+        </div>
+        <div className="col-span-2 min-[380px]:col-span-1">
+          <NumField id="d-directfee" label="Комиссия прямой продажи MEM" value={f.direct} onChange={set('direct')} opts={FEE} suffix="%" error={direct >= 100 ? 'Меньше 100%' : null} hint="продажа MEM за адену" />
         </div>
         <div className="col-span-2 min-[380px]:col-span-1">
           <NumField id="d-refmem" label="Справочная цена 1 MEM" value={f.mem} onChange={set('mem')} opts={PRICE} suffix="аден" placeholder="не задана" />
@@ -186,7 +191,7 @@ function BackupPanel({ inputs, deals, onImported }: { inputs: Inputs; deals: Dea
 
   const exportJson = async () => {
     const now = Date.now();
-    const json = JSON.stringify(buildBackup(ledger, inputs, deals, now), null, 2);
+    const json = JSON.stringify(buildBackup(ledger, inputs, deals, now, loadRoutes()), null, 2);
     const d = new Date(now);
     const p = (n: number) => String(n).padStart(2, '0');
     const name = `mem-trading-backup-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
@@ -234,6 +239,9 @@ function BackupPanel({ inputs, deals, onImported }: { inputs: Inputs; deals: Dea
     if (!pending) return;
     replace(pending.ledger);
     onImported(pending.inputs, pending.deals);
+    // В копии прежней версии нет данных анализатора — текущие остаются
+    if (pending.routes) saveRoutes(pending.routes);
+    else if (pending.routes === null) remove(KEY_ROUTES);
     setPending(null);
     toast({ text: 'Данные восстановлены из резервной копии' });
   };
@@ -241,7 +249,7 @@ function BackupPanel({ inputs, deals, onImported }: { inputs: Inputs; deals: Dea
   return (
     <Panel title="Резервная копия">
       <p className="text-2xs leading-snug text-muted">
-        Все данные — циклы, операции, пополнения и выводы, настройки, расчёты калькулятора — хранятся только в этом браузере. Сохраняйте копию в JSON, чтобы перенести их на другое устройство или восстановить.
+        Все данные — циклы, операции, пополнения и выводы, настройки, расчёты калькулятора, снимки цен анализатора маршрутов — хранятся только в этом браузере. Сохраняйте копию в JSON, чтобы перенести их на другое устройство или восстановить.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn btn-primary" onClick={exportJson} data-testid="export">
@@ -281,6 +289,7 @@ function BackupPanel({ inputs, deals, onImported }: { inputs: Inputs; deals: Dea
             <KV k="Операций" v={pending.ledger?.ops.length ?? 0} />
             <KV k="Пополнений и выводов" v={pending.ledger?.flows.length ?? 0} />
             <KV k="Расчётов калькулятора" v={pending.deals.length} />
+            <KV k="Снимков цен анализатора" v={pending.routes === undefined ? 'нет в копии' : pending.routes?.snapshots.length ?? 0} testId="import-snapshots" />
           </dl>
           {pending.dropped > 0 && <p className="mt-2 text-xs text-warn">Пропущено повреждённых записей: {pending.dropped}.</p>}
           <p className="mt-3 text-xs text-muted">Текущие данные будут заменены данными из копии. Если они нужны — сначала сделайте экспорт.</p>

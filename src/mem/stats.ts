@@ -5,9 +5,9 @@ import { ZERO, valueOf, type Bal, type CycleView, type LedgerView, type RefPrice
 export const DAY = 24 * 60 * 60 * 1000;
 
 export interface PeriodStat {
-  /** Реализованная прибыль по продажам CoL в периоде, аден. */
+  /** Реализованная прибыль по продажам CoL и MEM за адену в периоде, аден. */
   realized: number;
-  /** Были ли в периоде продажи CoL с известной себестоимостью. */
+  /** Были ли в периоде продажи с известной себестоимостью. */
   hasRealized: boolean;
   /** Прирост MEM по циклам, завершённым в периоде. */
   memGrowth: number;
@@ -22,16 +22,21 @@ export interface LedgerStats {
   profitablePct: number | null;
   /** Прирост MEM от торговли по завершённым циклам (без пополнений и выводов). */
   memGrowth: number;
-  /** Реализованная прибыль по всем продажам CoL с известной себестоимостью, аден. */
+  /** Реализованная прибыль по всем продажам за адену (CoL и прямые продажи MEM) с известной себестоимостью, аден. */
   realized: number;
   hasRealized: boolean;
   /** Продано CoL без известной себестоимости (прибыль по ним не считается). */
   colUnknown: number;
+  /** Продано MEM напрямую без известной себестоимости. */
+  memUnknown: number;
   /** Уплачено комиссий по всем операциям, аден. */
   fees: number;
   /** Оборот по всем операциям, аден. */
   turnover: number;
+  /** Продано MEM за CoL. */
   memSold: number;
+  /** Продано MEM напрямую за адену. */
+  memSoldDirect: number;
   memBought: number;
   colSold: number;
   /** Средняя рентабельность завершённого цикла, %. */
@@ -73,13 +78,15 @@ export function ledgerStats(v: LedgerView, ref: RefPrices, now = Date.now()): Le
   let realized = 0;
   let hasRealized = false;
   let colUnknown = 0;
+  let memUnknown = 0;
   const deposits = { ...ZERO };
   const withdrawals = { ...ZERO };
   for (const c of v.cycles) {
     for (const e of c.events) {
       if (e.kind === 'flow') continue;
-      if (e.op.type !== 'sellCol') continue;
-      colUnknown += e.op.qty * (1 - e.coverage);
+      if (e.op.type !== 'sellCol' && e.op.type !== 'sellMemAden') continue;
+      if (e.op.type === 'sellCol') colUnknown += e.op.qty * (1 - e.coverage);
+      else memUnknown += e.op.qty * (1 - e.coverage);
       if (e.realized == null) continue;
       realized += e.realized;
       hasRealized = true;
@@ -123,9 +130,11 @@ export function ledgerStats(v: LedgerView, ref: RefPrices, now = Date.now()): Le
     realized,
     hasRealized,
     colUnknown: Math.round(colUnknown * 1e4) / 1e4,
+    memUnknown: Math.round(memUnknown),
     fees: v.cycles.reduce((s, c) => s + c.fees, 0),
     turnover: v.cycles.reduce((s, c) => s + c.turnover, 0),
     memSold: v.cycles.reduce((s, c) => s + c.memSold, 0),
+    memSoldDirect: v.cycles.reduce((s, c) => s + c.memSoldDirect, 0),
     memBought: v.cycles.reduce((s, c) => s + c.memBought, 0),
     colSold: v.cycles.reduce((s, c) => s + c.colSold, 0),
     avgRoiPct: mean(rois.map((c) => c.result!.roiPct!)),
@@ -154,6 +163,8 @@ export interface CyclePoint {
   value: number | null;
   buyWithFee: number | null;
   memCol: number | null;
+  /** Средняя цена прямой продажи MEM за адену. */
+  memAden: number | null;
   colGross: number | null;
   roiPct: number | null;
   basis: ResultBasis | null;
@@ -175,6 +186,7 @@ export function cycleSeries(v: LedgerView): CyclePoint[] {
         value: c.value?.end ?? null,
         buyWithFee: c.avg.buyWithFee,
         memCol: c.avg.memCol,
+        memAden: c.avg.memAden,
         colGross: c.avg.colGross,
         roiPct: c.result?.roiPct ?? null,
         basis: c.result?.basis ?? null,

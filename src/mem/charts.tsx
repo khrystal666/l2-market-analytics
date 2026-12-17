@@ -275,3 +275,115 @@ export function ChartCard({ title, sub, children, className }: { title: string; 
     </section>
   );
 }
+
+export interface Series {
+  name: string;
+  color: string;
+}
+
+export interface Group {
+  label: string;
+  sub?: string;
+  /** Значения по сериям, в порядке series. */
+  values: (number | null)[];
+}
+
+/** Легенда: цветная метка + название (текст — обычного цвета). */
+export function Legend({ series, className }: { series: Series[]; className?: string }) {
+  return (
+    <div className={cx('flex flex-wrap gap-x-3 gap-y-1 text-2xs text-muted', className)}>
+      {series.map((s) => (
+        <span key={s.name} className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />
+          {s.name}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Сгруппированные столбцы от нулевой линии: по одному на серию в каждой группе. */
+export function GroupedBarChart({ groups, series, fmt, height = 180, testId, ariaLabel }: { groups: Group[]; series: Series[]; fmt: (v: number) => string; height?: number; testId?: string; ariaLabel: string }) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+  const vs = groups.flatMap((g) => g.values).filter((v): v is number => v != null);
+  if (!vs.length) return <div className="flex h-24 items-center justify-center text-xs text-muted">Нет данных</div>;
+  const ticks = niceTicks(Math.min(0, ...vs), Math.max(0, ...vs));
+  const t0 = ticks[0];
+  const t1 = ticks[ticks.length - 1];
+  const padL = Math.max(...ticks.map((t) => fmt(t).length)) * TICK_CHAR + 10;
+  const padR = 8;
+  const padT = 12;
+  const padB = 24;
+  const plotW = w - padL - padR;
+  const plotH = height - padT - padB;
+  const n = groups.length;
+  const k = series.length;
+  const band = plotW / n;
+  const gap = 2;
+  // столбец не шире 16px, между столбцами группы — 2px фона
+  const bw = Math.max(2, Math.min(16, (band - 8 - gap * (k - 1)) / k));
+  const groupW = bw * k + gap * (k - 1);
+  const Y = (v: number) => padT + plotH - ((v - t0) / (t1 - t0 || 1)) * plotH;
+  const y0 = Y(0);
+  const step = xLabelStep(n, plotW);
+
+  const barPath = (x: number, v: number) => {
+    const top = Y(v);
+    const h = Math.abs(top - y0);
+    const r = Math.min(4, h, bw / 2);
+    if (h < 0.5) return `M${x},${y0}h${bw}`;
+    if (v >= 0) return `M${x},${y0}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${y0}Z`;
+    return `M${x},${y0}V${top - r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top - r}V${y0}Z`;
+  };
+  const hg = hover != null ? groups[hover] : null;
+  const hgTop = hg ? Math.min(y0, ...hg.values.filter((v): v is number => v != null).map(Y)) : 0;
+
+  return (
+    <div ref={ref} className="relative select-none" data-testid={testId}>
+      <svg width={w} height={height} role="img" aria-label={ariaLabel} className="block touch-pan-y" onPointerLeave={() => setHover(null)}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={padL} x2={w - padR} y1={Y(t)} y2={Y(t)} stroke="var(--grid)" strokeWidth={1} shapeRendering="crispEdges" />
+            <text x={padL - 6} y={Y(t)} dy="0.32em" textAnchor="end" className="num" fontSize={11} fill="var(--axis)">
+              {fmt(t)}
+            </text>
+          </g>
+        ))}
+        <line x1={padL} x2={w - padR} y1={y0} y2={y0} stroke="rgb(var(--muted))" strokeWidth={1} shapeRendering="crispEdges" />
+        {groups.map((g, i) => {
+          const x0 = padL + band * i;
+          const gx = x0 + (band - groupW) / 2;
+          return (
+            <g key={i}>
+              {g.values.map((v, j) => (v != null ? <path key={j} d={barPath(gx + j * (bw + gap), v)} fill={series[j].color} opacity={hover == null || hover === i ? 1 : 0.55} /> : null))}
+              <rect x={x0} y={padT} width={band} height={plotH} fill="transparent" onPointerEnter={() => setHover(i)} onPointerDown={() => setHover(i)} />
+              {(i % step === 0 || i === n - 1) && (
+                <text x={x0 + band / 2} y={height - 6} textAnchor="middle" fontSize={11} fill="var(--axis)">
+                  {g.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      {hg && (
+        <Tooltip x={padL + band * hover! + band / 2} y={hgTop} w={w}>
+          <div className="whitespace-nowrap">
+            {series.map((s, j) => (
+              <div key={s.name} className="flex items-center gap-1.5">
+                <span className="inline-block h-2 w-2 rounded-sm" style={{ background: s.color }} />
+                <span className="text-2xs text-muted">{s.name}</span>
+                <span className="num ml-auto pl-2 font-semibold text-fg">{hg.values[j] != null ? fmt(hg.values[j]!) : '—'}</span>
+              </div>
+            ))}
+            <div className="text-2xs text-muted">
+              {hg.label}
+              {hg.sub ? ` · ${hg.sub}` : ''}
+            </div>
+          </div>
+        </Tooltip>
+      )}
+    </div>
+  );
+}

@@ -41,7 +41,8 @@ export function StatsScreen({ go }: { go: (t: Tab) => void }) {
   const anyRealized = series.some((p) => view.cycles[p.no - 1].realized.profit != null);
   const profitPoints: Point[] = [{ label: 'Старт', y: 0 }, ...series.map((p) => ({ label: `№${p.no}`, sub: fmtDate(p.ts), y: p.cumRealized }))];
   const valuePoints: Point[] = series.filter((p) => p.value != null).map((p) => ({ label: `№${p.no}`, sub: fmtDate(p.ts), y: p.value }));
-  const pt = (k: 'buyWithFee' | 'memCol' | 'colGross'): Point[] => series.map((p) => ({ label: `№${p.no}`, sub: fmtDate(p.ts), y: p[k] }));
+  const anyDirect = series.some((p) => p.memAden != null);
+  const pt = (k: 'buyWithFee' | 'memCol' | 'memAden' | 'colGross'): Point[] => series.map((p) => ({ label: `№${p.no}`, sub: fmtDate(p.ts), y: p[k] }));
   const bars = series.map((p) => {
     const c = view.cycles[p.no - 1];
     return { label: `№${p.no}`, sub: fmtDate(p.ts), value: p.roiPct, tone: (c.result?.status === 'profit' ? 'up' : c.result?.status === 'loss' ? 'down' : 'even') as 'up' | 'down' | 'even', note: c.result ? basisText(c) : undefined };
@@ -61,7 +62,11 @@ export function StatsScreen({ go }: { go: (t: Tab) => void }) {
           <Tile label="Общий прирост MEM" testId="st-mem-growth" sub="от торговли, без пополнений">
             <Delta asset="mem" v={s.memGrowth} />
           </Tile>
-          <Tile label="Реализованная прибыль" testId="st-realized" sub={s.colUnknown > 0 ? `без ${amtW('col', s.colUnknown)} с неизвестной себестоимостью` : 'по всем продажам CoL'}>
+          <Tile label="Реализованная прибыль" testId="st-realized" sub={
+              s.colUnknown > 0 || s.memUnknown > 0
+                ? `без ${[s.colUnknown > 0 ? amtW('col', s.colUnknown) : '', s.memUnknown > 0 ? amtW('mem', s.memUnknown) : ''].filter(Boolean).join(' и ')} с неизвестной себестоимостью`
+                : 'по всем продажам за адену'
+            }>
             <span className={cx('num', s.hasRealized ? signTone(Math.round(s.realized)) : 'text-muted')}>{s.hasRealized ? amtW('aden', s.realized, { plus: true }) : '—'}</span>
           </Tile>
           <Tile label="Уплачено комиссий" testId="st-fees">
@@ -76,7 +81,7 @@ export function StatsScreen({ go }: { go: (t: Tab) => void }) {
           <Tile label="Средняя длительность" testId="st-avg-duration">
             <span className="num">{fmtDuration(s.avgDurationMs)}</span>
           </Tile>
-          <Tile label="Торговый оборот" testId="st-turnover" sub={`MEM: продано ${fmtAden(s.memSold)}, куплено ${fmtAden(s.memBought)}`}>
+          <Tile label="Торговый оборот" testId="st-turnover" sub={`MEM: продано ${fmtAden(s.memSold + s.memSoldDirect)}${s.memSoldDirect ? ` (напрямую ${fmtAden(s.memSoldDirect)})` : ''}, куплено ${fmtAden(s.memBought)}`}>
             <span className="num">{amtW('aden', s.turnover)}</span>
           </Tile>
           <Tile label="Самый прибыльный цикл" testId="st-best" sub={s.best?.result ? basisText(s.best) : undefined}>
@@ -210,7 +215,7 @@ export function StatsScreen({ go }: { go: (t: Tab) => void }) {
             </ChartCard>
           </div>
           <ChartCard title="Средние цены по циклам">
-            <div className="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-3">
+            <div className={cx('grid grid-cols-1 gap-x-4 gap-y-2', anyDirect ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3')}>
               <div>
                 <div className="text-2xs text-muted">Покупка MEM с комиссией, аден</div>
                 <LineChart points={pt('buyWithFee')} fmt={(v) => fmtAden(v)} integer height={130} ariaLabel="Средняя цена покупки MEM" testId="chart-buy" />
@@ -219,6 +224,12 @@ export function StatsScreen({ go }: { go: (t: Tab) => void }) {
                 <div className="text-2xs text-muted">Продажа MEM, CoL</div>
                 <LineChart points={pt('memCol')} fmt={(v) => fmtDecimal(v, 2)} height={130} ariaLabel="Средняя цена продажи MEM в CoL" testId="chart-memcol" />
               </div>
+              {anyDirect && (
+                <div>
+                  <div className="text-2xs text-muted">Прямая продажа MEM, аден</div>
+                  <LineChart points={pt('memAden')} fmt={(v) => fmtAden(v)} integer height={130} ariaLabel="Средняя цена прямой продажи MEM" testId="chart-direct" />
+                </div>
+              )}
               <div>
                 <div className="text-2xs text-muted">Продажа CoL, аден</div>
                 <LineChart points={pt('colGross')} fmt={(v) => fmtAden(v)} integer height={130} ariaLabel="Средняя цена продажи CoL" testId="chart-col" />
@@ -244,6 +255,7 @@ export function StatsScreen({ go }: { go: (t: Tab) => void }) {
                     <th className="text-right">Покупка MEM</th>
                     <th className="text-right">MEM, CoL</th>
                     <th className="text-right">CoL, аден</th>
+                    {anyDirect && <th className="text-right">MEM напрямую</th>}
                     <th className="text-right">Рентаб.</th>
                   </tr>
                 </thead>
@@ -259,6 +271,7 @@ export function StatsScreen({ go }: { go: (t: Tab) => void }) {
                       <td className="num text-right">{fmtAden(p.buyWithFee)}</td>
                       <td className="num text-right">{fmtDecimal(p.memCol, 4)}</td>
                       <td className="num text-right">{fmtAden(p.colGross)}</td>
+                      {anyDirect && <td className="num text-right">{fmtAden(p.memAden)}</td>}
                       <td className="num text-right">{fmtPct(p.roiPct, { plus: true })}</td>
                     </tr>
                   ))}

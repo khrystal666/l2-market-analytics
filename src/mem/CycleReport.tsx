@@ -138,8 +138,9 @@ export function ResultBlock({ cv }: { cv: CycleView }) {
 
 /** Объёмы, средние цены и комиссии цикла. */
 export function CycleNumbers({ cv }: { cv: CycleView }) {
+  const direct = cv.memSoldDirect > 0;
   return (
-    <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-3">
+    <div className={cx('grid grid-cols-1 gap-x-6 gap-y-3 text-xs', direct ? 'sm:grid-cols-2 2xl:grid-cols-4' : 'sm:grid-cols-3')}>
       <dl>
         <div className="lbl mb-1">
           <Pair from="mem" to="col" />
@@ -148,6 +149,18 @@ export function CycleNumbers({ cv }: { cv: CycleView }) {
         <KV k="Получено CoL" v={amt('col', cv.colFromMem)} testId="n-col-received" />
         <KV k="Средняя цена" v={cv.avg.memCol != null ? `${fmtDecimal(cv.avg.memCol, 4)} CoL` : '—'} testId="n-avg-memcol" />
       </dl>
+      {direct && (
+        <dl data-testid="n-direct">
+          <div className="lbl mb-1">
+            <Pair from="mem" to="aden" /> <span className="normal-case tracking-normal">напрямую</span>
+          </div>
+          <KV k="Продано MEM" v={amt('mem', cv.memSoldDirect)} testId="n-mem-direct" />
+          <KV k="Получено адены" v={amt('aden', cv.directNet)} testId="n-direct-net" />
+          <KV k="Средняя цена" v={amt('aden', cv.avg.memAden)} testId="n-avg-direct" />
+          <KV k="После комиссии" v={amt('aden', cv.avg.memAdenNet)} />
+          <KV k="Комиссия продажи" v={amt('aden', cv.directFee)} testId="n-direct-fee" />
+        </dl>
+      )}
       <dl>
         <div className="lbl mb-1">
           <Pair from="col" to="aden" />
@@ -168,11 +181,59 @@ export function CycleNumbers({ cv }: { cv: CycleView }) {
         <KV k="С комиссией" v={amt('aden', cv.avg.buyWithFee)} testId="n-avg-buy-fee" />
         <KV k="Комиссия покупки" v={amt('aden', cv.buyFee)} testId="n-buy-fee" />
       </dl>
-      <dl className="border-t border-line/70 pt-2 sm:col-span-3 sm:grid sm:grid-cols-3 sm:gap-x-6">
+      <dl className={cx('border-t border-line/70 pt-2 sm:grid sm:grid-cols-3 sm:gap-x-6', direct ? 'sm:col-span-2 2xl:col-span-4' : 'sm:col-span-3')}>
         <KV k="Всего комиссий" v={amt('aden', cv.fees)} vClass="font-semibold" testId="n-fees" />
         <KV k="Оборот" v={amt('aden', cv.turnover)} />
         <KV k="Продолжительность" v={fmtDuration(cv.durationMs)} />
       </dl>
+    </div>
+  );
+}
+
+const ROUTE_NAME = { col: 'через CoL', direct: 'напрямую за адену' } as const;
+
+/** Прогноз анализатора маршрутов рядом с фактическим результатом — они не смешиваются. */
+export function ForecastBlock({ cv }: { cv: CycleView }) {
+  const list = cv.forecasts;
+  // Итог прогнозов: стоимость обратного выкупа каждого = выручка − прибыль
+  const sum = list.reduce((a, f) => ({ qty: a.qty + f.qty, net: a.net + f.net, buyback: a.buyback + f.buyback, profit: a.profit + f.profit, cost: a.cost + (f.net - f.profit) }), { qty: 0, net: 0, buyback: 0, profit: 0, cost: 0 });
+  const roi = list.length > 1 ? (sum.cost > 0 ? (sum.profit / sum.cost) * 100 : null) : list[0].roiPct;
+  const one = list.length === 1 ? list[0] : null;
+  return (
+    <div className="rounded-md border border-dashed border-line px-3 py-2.5 text-xs" data-testid="forecast">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="lbl">{one ? `Прогноз анализатора · маршрут ${ROUTE_NAME[one.route]}` : `Прогнозы анализатора · ${list.length}`}</span>
+        {one && <span className="num text-2xs text-muted">{fmtDateTime(one.ts)}</span>}
+      </div>
+      {!one && (
+        <ul className="mt-1 space-y-0.5 text-2xs text-muted" data-testid="fc-list">
+          {list.map((f) => (
+            <li key={f.opId} className="num flex flex-wrap justify-between gap-x-3">
+              <span>
+                {fmtDateTime(f.ts)} · {ROUTE_NAME[f.route]} · {amt('mem', f.qty)}
+              </span>
+              <span>
+                {amt('aden', f.net)} → {amt('mem', f.buyback)} · <span className={signTone(Math.round(f.profit))}>{amt('aden', f.profit, { plus: true })}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <dl className="mt-1 grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+        <div>
+          <div className="mb-0.5 text-2xs font-medium text-muted">{one ? 'Прогноз по ценам на момент анализа' : 'Прогноз, всего по перенесённым сделкам'}</div>
+          <KV k={`Выручка за ${amt('mem', sum.qty)}`} v={amt('aden', sum.net)} testId="fc-net" />
+          <KV k="Выкуп" v={`${amt('mem', sum.buyback)} (${fmtAmount('mem', sum.buyback - sum.qty, { plus: true })})`} testId="fc-buyback" />
+          <KV k="Потенциальная прибыль" v={<span className={signTone(Math.round(sum.profit))}>{amt('aden', sum.profit, { plus: true })}{roi != null ? ` · ${fmtPct(roi, { plus: true })}` : ''}</span>} testId="fc-profit" />
+        </div>
+        <div className="mt-2 sm:mt-0">
+          <div className="mb-0.5 text-2xs font-medium text-muted">Факт по операциям цикла</div>
+          <KV k={`Прирост ${ASSET_UNIT[cv.base]}`} v={<Delta asset={cv.base} v={cv.baseGrowth} />} testId="fc-fact-growth" />
+          <KV k="Реализованная прибыль" v={cv.realized.profit != null ? <span className={signTone(Math.round(cv.realized.profit))}>{amt('aden', cv.realized.profit, { plus: true })}{cv.realized.partial ? '*' : ''}</span> : '—'} />
+          {cv.value && <KV k="Стоимость прироста" v={<span className={signTone(Math.round(cv.value.growth))}>{amt('aden', cv.value.growth, { plus: true })}</span>} />}
+        </div>
+      </dl>
+      <p className="mt-1.5 text-2xs leading-snug text-muted">Прогноз не является гарантированной прибылью: цены могут измениться до завершения цикла. Прогноз и факт показаны раздельно и не суммируются.</p>
     </div>
   );
 }
@@ -186,6 +247,7 @@ export function CycleReport({ cv }: { cv: CycleView }) {
         {cv.result && <span>{basisText(cv)}</span>}
       </div>
       <ResultBlock cv={cv} />
+      {cv.forecasts.length > 0 && <ForecastBlock cv={cv} />}
       <BalanceTable cv={cv} />
       <CycleNumbers cv={cv} />
     </div>
@@ -205,11 +267,11 @@ function OpLine({ e }: { e: Extract<EventRow, { kind: 'op' }> }) {
         <span className="font-semibold text-fg">{amt('col', m.col, { plus: true })}</span>
       </>
     );
-  if (op.type === 'sellCol')
+  if (op.type === 'sellCol' || op.type === 'sellMemAden')
     return (
       <>
         <span>
-          {amt('col', op.qty)} × {amt('aden', op.price)}
+          {amt(op.type === 'sellCol' ? 'col' : 'mem', op.qty)} × {amt('aden', op.price)}
           {op.feePct > 0 && <span className="text-muted"> − {fmtDecimal(op.feePct, 2)}% ({amt('aden', m.fee)})</span>}
         </span>
         <span className="font-semibold text-fg">{amt('aden', m.net, { plus: true })}</span>
