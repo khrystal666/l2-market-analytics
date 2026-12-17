@@ -10,8 +10,11 @@ export interface CycleInput {
   colPrice: number | null;
   /** Количество MEM (целое, ≥ 1). */
   qty: number | null;
-  /** Комиссия от итоговой выручки, % (0 ≤ x < 100). Пусто — 0%. */
-  feePct: number | null;
+  /** Комиссия при покупке MEM за адену, % от стоимости покупки (0 ≤ x < 100). Пусто — 0%. */
+  buyFeePct: number | null;
+  /** Комиссия при продаже CoL за адену, % от суммы продажи (0 ≤ x < 100). Пусто — 0%. */
+  sellFeePct: number | null;
+  // Продажа MEM за CoL комиссией не облагается.
 }
 
 export type Status = 'profit' | 'loss' | 'even';
@@ -23,22 +26,31 @@ export interface CycleResult {
   errors: FieldErrors;
   /** Ошибка всего расчёта (например, слишком большие числа). */
   error: string | null;
-  /** Общая сумма вложений, аден. */
+  /** Стоимость покупки MEM = цена × количество, аден. */
+  purchaseCost: number | null;
+  /** Комиссия при покупке MEM, аден (округлена вверх до целой адены). */
+  buyFee: number | null;
+  /** Общие вложения = стоимость покупки + комиссия покупки, аден. */
   investment: number | null;
   /** Получено CoL. */
   colReceived: number | null;
-  /** Выручка до комиссии, аден. */
+  /** Валовая выручка от продажи CoL до комиссии, аден. */
   grossRevenue: number | null;
-  /** Комиссия, аден. */
-  feeAmount: number | null;
-  /** Итоговая выручка после комиссии, аден (округлена вниз до целой адены). */
+  /** Комиссия при продаже CoL, аден. */
+  sellFee: number | null;
+  /** Чистая выручка = валовая выручка − комиссия продажи, аден (округлена вниз до целой адены). */
   revenue: number | null;
-  /** Общая чистая прибыль, аден. */
+  /** Всего уплачено комиссий, аден. */
+  totalFees: number | null;
+  /** Прибыль до вычета комиссий = валовая выручка − стоимость покупки, аден. */
+  profitBeforeFees: number | null;
+  /** Чистая прибыль после вычета обеих комиссий, аден. */
   profit: number | null;
   /** Чистая прибыль с одного MEM, аден. */
   profitPerMem: number | null;
-  /** Рентабельность, % от вложений. */
+  /** Рентабельность = чистая прибыль / общие вложения, %. */
   roiPct: number | null;
+  /** Результат сделки — только по чистой прибыли. */
   status: Status | null;
   /** Минимальная цена продажи CoL для безубыточности, аден (округлена вверх). */
   breakEvenColPrice: number | null;
@@ -68,7 +80,7 @@ export const LIMITS = {
 // Допуск на порядки меньше 1 адены, поэтому округление «в безопасную сторону» не искажается.
 const tol = (x: number) => Math.max(1e-9, Math.abs(x) * 1e-12);
 export const floorSafe = (x: number) => Math.floor(x + tol(x));
-export const ceilSafe = (x: number) => Math.ceil(x - tol(x));
+export const ceilSafe = (x: number) => Math.ceil(x - tol(x)) + 0; // + 0: без «−0» при x = 0
 /** Округление вверх до digits знаков после запятой. */
 export function ceilTo(x: number, digits: number): number {
   const p = 10 ** digits;
@@ -83,38 +95,51 @@ function positive(v: number | null, integer: boolean): { v: number | null; err?:
   return { v };
 }
 
+/** Процент комиссии: пусто — 0%, допустимо 0 ≤ x < 100. */
+function feePct(v: number | null): { v: number | null; err?: string } {
+  const fee = v ?? 0;
+  if (!Number.isFinite(fee) || fee < 0) return { v: null, err: 'Недопустимое значение' };
+  if (fee >= 100) return { v: null, err: 'Комиссия должна быть меньше 100%' };
+  return { v: fee };
+}
+
 /** Проверка полей. Пустая цена — не ошибка (расчёт ещё не заполнен), ноль и отрицательные — ошибка. */
 export function validateCycle(inp: CycleInput) {
   const errors: FieldErrors = {};
   const buy = positive(inp.buyPrice, true);
   const rate = positive(inp.memColPrice, false);
   const col = positive(inp.colPrice, true);
+  const buyFee = feePct(inp.buyFeePct);
+  const sellFee = feePct(inp.sellFeePct);
   if (buy.err) errors.buyPrice = buy.err;
   if (rate.err) errors.memColPrice = rate.err;
   if (col.err) errors.colPrice = col.err;
+  if (buyFee.err) errors.buyFeePct = buyFee.err;
+  if (sellFee.err) errors.sellFeePct = sellFee.err;
 
   let qty: number | null = null;
   if (inp.qty == null || inp.qty < 1) errors.qty = 'Минимум 1 MEM';
   else if (!Number.isInteger(inp.qty)) errors.qty = 'Только целое число';
   else qty = inp.qty;
 
-  let fee: number | null = inp.feePct ?? 0;
-  if (!Number.isFinite(fee) || fee < 0) {
-    errors.feePct = 'Недопустимое значение';
-    fee = null;
-  } else if (fee >= 100) {
-    errors.feePct = 'Комиссия должна быть меньше 100%';
-    fee = null;
-  }
-  return { errors, buy: buy.v, rate: rate.v, col: col.v, qty, fee };
+  return { errors, buy: buy.v, rate: rate.v, col: col.v, qty, buyFee: buyFee.v, sellFee: sellFee.v };
+}
+
+/** Комиссия покупки в адене: процент от стоимости, дробная часть округляется вверх (не в пользу трейдера). */
+export function buyFeeOf(purchaseCost: number, buyFeePct: number): number {
+  return ceilSafe((purchaseCost * buyFeePct) / 100);
 }
 
 const EMPTY: Omit<CycleResult, 'errors' | 'error'> = {
+  purchaseCost: null,
+  buyFee: null,
   investment: null,
   colReceived: null,
   grossRevenue: null,
-  feeAmount: null,
+  sellFee: null,
   revenue: null,
+  totalFees: null,
+  profitBeforeFees: null,
   profit: null,
   profitPerMem: null,
   roiPct: null,
@@ -127,69 +152,89 @@ const EMPTY: Omit<CycleResult, 'errors' | 'error'> = {
 /**
  * Расчёт цикла. Каждый показатель считается, как только заполнены нужные для него поля,
  * поэтому, например, максимальная цена покупки видна ещё до ввода цены покупки.
+ * Комиссии: покупка MEM за адену — % от стоимости покупки; продажа MEM за CoL — без комиссии;
+ * продажа CoL за адену — % от суммы продажи.
  */
 export function calcCycle(inp: CycleInput): CycleResult {
-  const { errors, buy, rate, col, qty, fee } = validateCycle(inp);
-  /** Доля выручки, остающаяся после комиссии (0 < keep ≤ 1). */
-  const keep = fee == null ? null : (100 - fee) / 100;
+  const { errors, buy, rate, col, qty, buyFee: bPct, sellFee: sPct } = validateCycle(inp);
+  /** Доля выручки, остающаяся после комиссии продажи (0 < keep ≤ 1). */
+  const keep = sPct == null ? null : (100 - sPct) / 100;
 
-  const investment = buy != null && qty != null ? buy * qty : null;
+  const purchaseCost = buy != null && qty != null ? buy * qty : null;
   const colReceived = rate != null && qty != null ? rate * qty : null;
   const gross = colReceived != null && col != null ? colReceived * col : null;
-  if ((investment ?? 0) > Number.MAX_SAFE_INTEGER || (gross ?? 0) > Number.MAX_SAFE_INTEGER) {
+  if ((purchaseCost ?? 0) * 2 > Number.MAX_SAFE_INTEGER || (gross ?? 0) > Number.MAX_SAFE_INTEGER) {
     return { ...EMPTY, errors, error: 'Слишком большие значения для точного расчёта' };
   }
 
-  // Дробную адену получить нельзя: выручка округляется вниз (в пользу осторожной оценки).
+  // Дробной адены не бывает: комиссия покупки округляется вверх, чистая выручка — вниз
+  // (обе — в сторону осторожной оценки прибыли).
+  const buyFee = purchaseCost != null && bPct != null ? buyFeeOf(purchaseCost, bPct) : null;
+  const investment = purchaseCost != null && buyFee != null ? purchaseCost + buyFee : null;
   const grossRevenue = gross != null ? floorSafe(gross) : null;
   const revenue = gross != null && keep != null ? floorSafe(gross * keep) : null;
-  const feeAmount = grossRevenue != null && revenue != null ? grossRevenue - revenue : null;
+  const sellFee = grossRevenue != null && revenue != null ? grossRevenue - revenue : null;
+  const totalFees = buyFee != null && sellFee != null ? buyFee + sellFee : null;
+  const profitBeforeFees = grossRevenue != null && purchaseCost != null ? grossRevenue - purchaseCost : null;
   const profit = revenue != null && investment != null ? revenue - investment : null;
 
   return {
     errors,
     error: null,
+    purchaseCost,
+    buyFee,
     investment,
     colReceived,
     grossRevenue,
-    feeAmount,
+    sellFee,
     revenue,
+    totalFees,
+    profitBeforeFees,
     profit,
     profitPerMem: profit != null && qty ? profit / qty : null,
     roiPct: profit != null && investment ? (profit / investment) * 100 : null,
     status: profit == null ? null : profit > 0 ? 'profit' : profit < 0 ? 'loss' : 'even',
-    // Пороги безубыточности: при цене не хуже порога сделка гарантированно не убыточна.
+    // Пороги безубыточности считаются от итоговых сумм сделки с обеими комиссиями: при цене
+    // не хуже порога чистая прибыль гарантированно ≥ 0 (с учётом округления до целой адены).
     // Минимальные цены продажи округляются вверх, максимальная цена покупки — вниз.
-    breakEvenColPrice: buy != null && rate != null && keep != null ? ceilSafe(buy / (rate * keep)) : null,
-    breakEvenMemColPrice: buy != null && col != null && keep != null ? ceilTo(buy / (col * keep), 2) : null,
-    breakEvenBuyPrice: rate != null && col != null && keep != null ? floorSafe(rate * col * keep) : null,
+    breakEvenColPrice: investment != null && colReceived != null && keep != null ? ceilSafe(investment / (colReceived * keep)) : null,
+    breakEvenMemColPrice: investment != null && qty != null && col != null && keep != null ? ceilTo(investment / (qty * col * keep), 2) : null,
+    // Вложения при цене P: ⌈q·P·(1 + b)⌉ ≤ чистая выручка R ⇔ P ≤ R / (q·(1 + b)).
+    breakEvenBuyPrice: revenue != null && qty != null && bPct != null ? floorSafe((revenue * 100) / (qty * (100 + bPct))) : null,
   };
 }
 
 export interface CapitalResult {
   /** Ошибка поля капитала или недостаток средств. */
   error: string | null;
-  /** Максимальное количество MEM на имеющийся капитал. */
+  /** Максимальное количество MEM на имеющийся капитал (с учётом комиссии покупки). */
   maxQty: number | null;
-  /** Стоимость закупки maxQty MEM. */
+  /** Вложения в maxQty MEM: стоимость покупки + комиссия покупки. */
   cost: number | null;
-  /** Остаток капитала после закупки. */
+  /** Остаток капитала после покупки. */
   remainder: number | null;
-  /** Расчёт цикла для maxQty MEM (потенциальная прибыль). */
+  /** Расчёт цикла для maxQty MEM (потенциальная прибыль с учётом обеих комиссий). */
   cycle: CycleResult | null;
 }
 
-/** Сколько MEM можно купить на капитал и какой будет прибыль при текущих ценах. */
+/**
+ * Сколько MEM можно купить на капитал и какой будет прибыль при текущих ценах.
+ * Из капитала оплачиваются покупка и её комиссия; комиссия продажи CoL удерживается
+ * из выручки позже, поэтому на количество не влияет, а уменьшает потенциальную прибыль.
+ */
 export function calcCapital(capital: number | null, inp: CycleInput): CapitalResult {
   const none: CapitalResult = { error: null, maxQty: null, cost: null, remainder: null, cycle: null };
   if (capital == null) return none;
   if (!Number.isFinite(capital) || capital < 0 || !Number.isInteger(capital)) return { ...none, error: 'Недопустимое значение' };
-  const { buy } = validateCycle(inp);
-  if (buy == null) return none;
-  let maxQty = Math.floor(capital / buy);
-  while (maxQty > 0 && maxQty * buy > capital) maxQty--; // защита от погрешности деления
+  const { buy, buyFee } = validateCycle(inp);
+  if (buy == null || buyFee == null) return none;
+  const costOf = (q: number) => q * buy + buyFeeOf(q * buy, buyFee);
+  let maxQty = Math.floor((capital * 100) / (buy * (100 + buyFee)));
+  // защита от погрешности деления и округления комиссии
+  while (maxQty > 0 && costOf(maxQty) > capital) maxQty--;
+  while (costOf(maxQty + 1) <= capital) maxQty++;
   if (maxQty < 1) return { ...none, maxQty: 0, cost: 0, remainder: capital, error: 'Капитала недостаточно для покупки 1 MEM' };
-  const cost = maxQty * buy;
+  const cost = costOf(maxQty);
   return { error: null, maxQty, cost, remainder: capital - cost, cycle: calcCycle({ ...inp, qty: maxQty }) };
 }
 

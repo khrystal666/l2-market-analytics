@@ -95,7 +95,8 @@ export function History({ deals, onUpdate, onDelete }: { deals: Deal[]; onUpdate
                   <th className="text-right">MEM → CoL</th>
                   <th className="text-right">CoL → адена</th>
                   <th className="text-right">Кол-во</th>
-                  <th className="text-right">Ком.</th>
+                  <th className="text-right" title="Комиссия покупки MEM за адену">Ком. пок.</th>
+                  <th className="text-right" title="Комиссия продажи CoL за адену">Ком. прод.</th>
                   <th className="text-right">Вложения</th>
                   <th className="text-right">Выручка</th>
                   <th className="text-right">Прибыль</th>
@@ -114,7 +115,8 @@ export function History({ deals, onUpdate, onDelete }: { deals: Deal[]; onUpdate
                     <td className="num text-right">{fmtCol(d.memColPrice)}</td>
                     <td className="num text-right">{fmtAden(d.colPrice)}</td>
                     <td className="num text-right">{fmtAden(d.qty)}</td>
-                    <td className="num text-right text-muted">{fmtDecimal(d.feePct, 2)}%</td>
+                    <td className="num text-right text-muted">{fmtDecimal(d.buyFeePct, 2)}%</td>
+                    <td className="num text-right text-muted">{fmtDecimal(d.sellFeePct, 2)}%</td>
                     <td className="num text-right">{fmtAden(r.investment)}</td>
                     <td className="num text-right">{fmtAden(r.revenue)}</td>
                     <td className={cx('num text-right font-semibold', tone(r.status).text)}>{fmtAden(r.profit, { plus: true })}</td>
@@ -156,9 +158,11 @@ export function History({ deals, onUpdate, onDelete }: { deals: Deal[]; onUpdate
                   <dd className="text-right">
                     {fmtCol(d.memColPrice)} / {fmtAden(d.colPrice)}
                   </dd>
-                  <dt className="text-muted">Кол-во · комиссия</dt>
+                  <dt className="text-muted">Кол-во</dt>
+                  <dd className="text-right">{fmtAden(d.qty)} MEM</dd>
+                  <dt className="text-muted">Комиссии пок. / прод.</dt>
                   <dd className="text-right">
-                    {fmtAden(d.qty)} MEM · {fmtDecimal(d.feePct, 2)}%
+                    {fmtDecimal(d.buyFeePct, 2)}% / {fmtDecimal(d.sellFeePct, 2)}%
                   </dd>
                   <dt className="text-muted">Вложения</dt>
                   <dd className="text-right">{fmtAden(r.investment)}</dd>
@@ -188,19 +192,20 @@ function DealEditor({ deal, onClose, onSave }: { deal: Deal; onClose: () => void
     memColPrice: toField(deal.memColPrice, 'decimal'),
     colPrice: toField(deal.colPrice, 'int'),
     qty: toField(deal.qty, 'int'),
-    feePct: toField(deal.feePct, 'decimal'),
+    buyFeePct: toField(deal.buyFeePct, 'decimal'),
+    sellFeePct: toField(deal.sellFeePct, 'decimal'),
   });
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
-  const inp = { buyPrice: parseField(f.buyPrice), memColPrice: parseField(f.memColPrice), colPrice: parseField(f.colPrice), qty: parseField(f.qty), feePct: parseField(f.feePct) };
+  const inp = { buyPrice: parseField(f.buyPrice), memColPrice: parseField(f.memColPrice), colPrice: parseField(f.colPrice), qty: parseField(f.qty), buyFeePct: parseField(f.buyFeePct), sellFeePct: parseField(f.sellFeePct) };
   const r = calcCycle(inp);
   // Поле даты точно до минуты: если дату не меняли, сохраняется исходное время (порядок в истории не сбивается).
   const ts = f.date === toDateTimeLocal(deal.ts) ? deal.ts : fromDateTimeLocal(f.date);
   const valid = ts != null && r.profit != null && !r.error && !Object.keys(r.errors).length;
-  const req = (k: keyof typeof inp) => r.errors[k] ?? (inp[k] == null && k !== 'feePct' ? 'Обязательное поле' : null);
+  const req = (k: keyof typeof inp) => r.errors[k] ?? (inp[k] == null && k !== 'buyFeePct' && k !== 'sellFeePct' ? 'Обязательное поле' : null);
 
   const save = () => {
     if (!valid) return;
-    onSave({ ...deal, ts: ts!, buyPrice: inp.buyPrice!, memColPrice: inp.memColPrice!, colPrice: inp.colPrice!, qty: inp.qty!, feePct: inp.feePct ?? 0 });
+    onSave({ ...deal, ts: ts!, buyPrice: inp.buyPrice!, memColPrice: inp.memColPrice!, colPrice: inp.colPrice!, qty: inp.qty!, buyFeePct: inp.buyFeePct ?? 0, sellFeePct: inp.sellFeePct ?? 0 });
   };
 
   return (
@@ -240,10 +245,17 @@ function DealEditor({ deal, onClose, onSave }: { deal: Deal; onClose: () => void
         <div className="col-span-2 min-[380px]:col-span-1">
           <NumField id="ed-col" label="Цена CoL" value={f.colPrice} onChange={set('colPrice')} opts={ADEN} suffix="аден" error={req('colPrice')} />
         </div>
-        <NumField id="ed-qty" label="Количество" value={f.qty} onChange={set('qty')} opts={QTY} suffix="MEM" error={req('qty')} />
-        <NumField id="ed-fee" label="Комиссия" value={f.feePct} onChange={set('feePct')} opts={FEE} suffix="%" error={req('feePct')} />
+        <div className="col-span-2">
+          <NumField id="ed-qty" label="Количество" value={f.qty} onChange={set('qty')} opts={QTY} suffix="MEM" error={req('qty')} />
+        </div>
+        <div className="col-span-2 min-[380px]:col-span-1">
+          <NumField id="ed-buyFee" label="Комиссия покупки" value={f.buyFeePct} onChange={set('buyFeePct')} opts={FEE} suffix="%" error={req('buyFeePct')} hint="% от стоимости MEM" />
+        </div>
+        <div className="col-span-2 min-[380px]:col-span-1">
+          <NumField id="ed-sellFee" label="Комиссия продажи" value={f.sellFeePct} onChange={set('sellFeePct')} opts={FEE} suffix="%" error={req('sellFeePct')} hint="% от продажи CoL" />
+        </div>
         <div className={cx('col-span-2 flex items-baseline justify-between gap-2 rounded-md border px-3 py-2', tone(r.status).border, tone(r.status).bg)}>
-          <span className="lbl">Прибыль</span>
+          <span className="lbl">Чистая прибыль</span>
           <span className={cx('num text-[17px] font-semibold', tone(r.status).text)}>
             {fmtAden(r.profit, { plus: true })} <span className="text-[13px]">({fmtPct(r.roiPct, { plus: true })})</span>
           </span>

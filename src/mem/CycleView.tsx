@@ -69,7 +69,8 @@ interface Step {
 /** Наглядная схема цикла: Адена → MEM → CoL → Адена. */
 export function CycleFlow({ inp, r }: { inp: CycleInput; r: CycleResult }) {
   const t = tone(r.status);
-  const fee = inp.feePct ?? 0;
+  const buyFee = !r.errors.buyFeePct ? inp.buyFeePct ?? 0 : 0;
+  const sellFee = !r.errors.sellFeePct ? inp.sellFeePct ?? 0 : 0;
   const steps: Step[] = [
     { label: 'Адена', value: fmtAden(r.investment), unit: 'аден', note: 'вложения' },
     { label: 'MEM', value: inp.qty != null && !r.errors.qty ? fmtAden(inp.qty) : '—', unit: 'шт.', note: 'куплено' },
@@ -83,9 +84,9 @@ export function CycleFlow({ inp, r }: { inp: CycleInput; r: CycleResult }) {
     },
   ];
   const links: { top: string; bottom: string }[] = [
-    { top: fmtAden(inp.buyPrice), bottom: 'аден за 1 MEM' },
+    { top: fmtAden(inp.buyPrice), bottom: buyFee > 0 ? `за 1 MEM · +${fmtDecimal(buyFee, 2)}%` : 'аден за 1 MEM' },
     { top: fmtDecimal(inp.memColPrice, 4), bottom: 'CoL за 1 MEM' },
-    { top: fmtAden(inp.colPrice), bottom: fee > 0 && !r.errors.feePct ? `за 1 CoL · −${fmtDecimal(fee, 2)}%` : 'аден за 1 CoL' },
+    { top: fmtAden(inp.colPrice), bottom: sellFee > 0 ? `за 1 CoL · −${fmtDecimal(sellFee, 2)}%` : 'аден за 1 CoL' },
   ];
 
   return (
@@ -158,20 +159,57 @@ function Metric({ label, value, unit, sub, cls, testId }: { label: string; value
 
 /** Основные показатели сделки. */
 export function Metrics({ inp, r }: { inp: CycleInput; r: CycleResult }) {
-  const fee = inp.feePct ?? 0;
+  const qty = inp.qty != null && !r.errors.qty ? `${fmtAden(inp.qty)} MEM` : undefined;
   return (
     <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-      <Metric label="Вложения" value={fmtAden(r.investment)} unit="аден" testId="investment" sub={inp.qty != null && !r.errors.qty ? `${fmtAden(inp.qty)} MEM` : undefined} />
+      <Metric label="Общие вложения" value={fmtAden(r.investment)} unit="аден" testId="investment" sub={qty && (r.buyFee ? `${qty} + комиссия` : qty)} />
       <Metric label="Получено CoL" value={fmtCol(r.colReceived)} unit="CoL" testId="col" />
-      <Metric
-        label="Итоговая выручка"
-        value={fmtAden(r.revenue)}
-        unit="аден"
-        testId="revenue"
-        sub={r.feeAmount != null ? (fee > 0 ? `комиссия ${fmtAden(r.feeAmount)} (${fmtDecimal(fee, 2)}%)` : 'без комиссии') : undefined}
-      />
+      <Metric label="Чистая выручка" value={fmtAden(r.revenue)} unit="аден" testId="revenue" sub={r.sellFee ? 'после комиссии продажи' : r.revenue != null ? 'без комиссии' : undefined} />
       <Metric label="Прибыль с 1 MEM" value={fmtAden(r.profitPerMem, { plus: true })} unit="аден" cls={signTone(r.profitPerMem)} testId="per-mem" />
     </div>
+  );
+}
+
+/** Строка расчёта: «+ комиссия», «= итог». */
+function Line({ op, label, value, cls, strong, testId }: { op?: string; label: ReactNode; value: string; cls?: string; strong?: boolean; testId: string }) {
+  return (
+    <div className={cx('flex items-baseline justify-between gap-2 py-1', strong && 'border-t border-line/70 font-semibold')}>
+      <span className="min-w-0 text-[12.5px]">
+        {op && <span className="mr-1 inline-block w-2.5 text-muted">{op}</span>}
+        <span className={strong ? '' : 'text-muted'}>{label}</span>
+      </span>
+      <span className={cx('num shrink-0 text-[13.5px]', cls)}>
+        <span data-testid={testId}>{value}</span>
+        {value !== '—' && <span className="text-2xs font-normal text-muted"> аден</span>}
+      </span>
+    </div>
+  );
+}
+
+/** Комиссии по этапам цикла и прибыль до/после них. Цвет — только у чистой прибыли. */
+export function Fees({ inp, r }: { inp: CycleInput; r: CycleResult }) {
+  const pct = (v: number | null, err?: string) => (err ? '' : ` · ${fmtDecimal(v ?? 0, 2)}%`);
+  return (
+    <Panel title="Комиссии и прибыль" actions={<span className="text-2xs text-muted">MEM → CoL без комиссии</span>} bodyClass="grid gap-x-5 gap-y-3 p-3 sm:grid-cols-3">
+      <div>
+        <div className="lbl mb-0.5">Покупка MEM</div>
+        <Line label="Стоимость покупки" value={fmtAden(r.purchaseCost)} testId="f-purchase" />
+        <Line op="+" label={`Комиссия${pct(inp.buyFeePct, r.errors.buyFeePct)}`} value={fmtAden(r.buyFee)} testId="f-buy-fee" />
+        <Line op="=" label="Общие вложения" value={fmtAden(r.investment)} strong testId="f-investment" />
+      </div>
+      <div>
+        <div className="lbl mb-0.5">Продажа CoL</div>
+        <Line label="Валовая выручка" value={fmtAden(r.grossRevenue)} testId="f-gross" />
+        <Line op="−" label={`Комиссия${pct(inp.sellFeePct, r.errors.sellFeePct)}`} value={fmtAden(r.sellFee)} testId="f-sell-fee" />
+        <Line op="=" label="Чистая выручка" value={fmtAden(r.revenue)} strong testId="f-revenue" />
+      </div>
+      <div>
+        <div className="lbl mb-0.5">Прибыль</div>
+        <Line label="До комиссий" value={fmtAden(r.profitBeforeFees, { plus: true })} testId="f-before" />
+        <Line op="−" label="Всего комиссий" value={fmtAden(r.totalFees)} testId="f-fees" />
+        <Line op="=" label="Чистая прибыль" value={fmtAden(r.profit, { plus: true })} cls={tone(r.status).text} strong testId="f-net" />
+      </div>
+    </Panel>
   );
 }
 
@@ -222,7 +260,7 @@ export function BreakEven({ inp, r }: { inp: CycleInput; r: CycleResult }) {
     },
   ];
   return (
-    <Panel title="Безубыточность" actions={<span className="text-2xs text-muted">с учётом комиссии, округлено в безопасную сторону</span>} bodyClass="divide-y divide-line/70">
+    <Panel title="Безубыточность" actions={<span className="text-2xs text-muted">с учётом обеих комиссий, округлено в безопасную сторону</span>} bodyClass="divide-y divide-line/70">
       {rows.map((x) => (
         <div key={x.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,190px)]">
           <div className="min-w-0">

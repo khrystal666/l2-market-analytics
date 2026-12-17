@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LIMITS, calcCapital, calcCycle, type CycleInput } from './calc';
-import { BreakEven, CycleFlow, Metrics, ResultHero } from './CycleView';
+import { BreakEven, CycleFlow, Fees, Metrics, ResultHero } from './CycleView';
 import { fmtAden, fmtPct, groupDigits, parseField } from './format';
 import { History } from './History';
 import { DEFAULT_INPUTS, KEY_DEALS, loadDeals, loadInputs, newId, saveDeals, saveInputs, storageAvailable, type Deal, type Inputs } from './storage';
@@ -16,7 +16,7 @@ const FEE = { kind: 'decimal', maxDigits: 3, maxFrac: LIMITS.feeFrac } as const;
 const SHOW_MAIN_LINK = import.meta.env.MODE !== 'mem';
 
 function toInput(f: Inputs): CycleInput {
-  return { buyPrice: parseField(f.buyPrice), memColPrice: parseField(f.memColPrice), colPrice: parseField(f.colPrice), qty: parseField(f.qty), feePct: parseField(f.feePct) };
+  return { buyPrice: parseField(f.buyPrice), memColPrice: parseField(f.memColPrice), colPrice: parseField(f.colPrice), qty: parseField(f.qty), buyFeePct: parseField(f.buyFeePct), sellFeePct: parseField(f.sellFeePct) };
 }
 
 export function MemApp() {
@@ -55,7 +55,7 @@ export function MemApp() {
 
   const saveDeal = () => {
     if (!canSave) return;
-    commit([{ id: newId(), ts: Date.now(), buyPrice: inp.buyPrice!, memColPrice: inp.memColPrice!, colPrice: inp.colPrice!, qty: inp.qty!, feePct: inp.feePct ?? 0 }, ...deals]);
+    commit([{ id: newId(), ts: Date.now(), buyPrice: inp.buyPrice!, memColPrice: inp.memColPrice!, colPrice: inp.colPrice!, qty: inp.qty!, buyFeePct: inp.buyFeePct ?? 0, sellFeePct: inp.sellFeePct ?? 0 }, ...deals]);
     setToast('Сделка сохранена в историю');
   };
 
@@ -109,8 +109,16 @@ export function MemApp() {
               <div className="col-span-2 min-[380px]:col-span-1">
                 <NumField id="col" label="Продажа 1 CoL" value={f.colPrice} onChange={set('colPrice')} opts={ADEN} suffix="аден" placeholder="1 900 000" error={r.errors.colPrice} />
               </div>
-              <NumField id="qty" label="Количество MEM" value={f.qty} onChange={set('qty')} opts={QTY} suffix="шт." placeholder="1" error={r.errors.qty} />
-              <NumField id="fee" label="Комиссия" value={f.feePct} onChange={set('feePct')} opts={FEE} suffix="%" placeholder="0" error={r.errors.feePct} hint="от итоговой выручки" />
+              <div className="col-span-2">
+                <NumField id="qty" label="Количество MEM" value={f.qty} onChange={set('qty')} opts={QTY} suffix="шт." placeholder="1" error={r.errors.qty} />
+              </div>
+              {/* Продажа MEM за CoL комиссией не облагается */}
+              <div className="col-span-2 min-[380px]:col-span-1">
+                <NumField id="buyFee" label="Комиссия покупки" value={f.buyFeePct} onChange={set('buyFeePct')} opts={FEE} suffix="%" placeholder="0" error={r.errors.buyFeePct} hint="% от стоимости MEM" />
+              </div>
+              <div className="col-span-2 min-[380px]:col-span-1">
+                <NumField id="sellFee" label="Комиссия продажи" value={f.sellFeePct} onChange={set('sellFeePct')} opts={FEE} suffix="%" placeholder="0" error={r.errors.sellFeePct} hint="% от продажи CoL" />
+              </div>
             </div>
             <div className="mt-3 flex gap-2">
               <button type="button" className="btn btn-primary h-10 flex-1 text-[14px]" onClick={saveDeal} disabled={!canSave} title={canSave ? undefined : 'Заполните все поля сделки'}>
@@ -124,7 +132,12 @@ export function MemApp() {
 
           <Panel title="Капитал" className="order-3 lg:order-none">
             <NumField id="capital" label="Доступный капитал" value={f.capital} onChange={set('capital')} opts={CAPITAL} suffix="аден" placeholder="1 000 000 000" error={cap.error && cap.maxQty == null ? cap.error : null} />
-            <CapitalResult cap={cap} buyMissing={inp.buyPrice == null || !!r.errors.buyPrice} hasCapital={capital != null} onApply={(q) => set('qty')(groupDigits(String(q)))} />
+            <CapitalResult
+              cap={cap}
+              need={inp.buyPrice == null || r.errors.buyPrice ? 'Укажите цену покупки MEM.' : r.errors.buyFeePct ? 'Исправьте комиссию покупки.' : null}
+              hasCapital={capital != null}
+              onApply={(q) => set('qty')(groupDigits(String(q)))}
+            />
           </Panel>
         </div>
 
@@ -132,6 +145,7 @@ export function MemApp() {
           <ResultHero inp={inp} r={r} />
           <CycleFlow inp={inp} r={r} />
           <Metrics inp={inp} r={r} />
+          <Fees inp={inp} r={r} />
           <BreakEven inp={inp} r={r} />
         </div>
 
@@ -200,15 +214,16 @@ function InstallHint() {
   );
 }
 
-function CapitalResult({ cap, buyMissing, hasCapital, onApply }: { cap: ReturnType<typeof calcCapital>; buyMissing: boolean; hasCapital: boolean; onApply: (qty: number) => void }) {
-  if (!hasCapital) return <p className="mt-2 text-2xs text-muted">Покажет, сколько MEM можно купить и какую прибыль это даст при текущих ценах.</p>;
-  if (buyMissing) return <p className="mt-2 text-2xs text-muted">Укажите цену покупки MEM.</p>;
+function CapitalResult({ cap, need, hasCapital, onApply }: { cap: ReturnType<typeof calcCapital>; need: string | null; hasCapital: boolean; onApply: (qty: number) => void }) {
+  if (!hasCapital) return <p className="mt-2 text-2xs text-muted">Покажет, сколько MEM можно купить с учётом комиссии покупки и какую чистую прибыль это даст при текущих ценах.</p>;
+  if (need) return <p className="mt-2 text-2xs text-muted">{need}</p>;
   if (cap.error) return <p className="mt-2 text-xs text-down">{cap.error}</p>;
   const c = cap.cycle;
   const rows: [string, string, string?][] = [
-    ['Стоимость закупки', fmtAden(cap.cost)],
+    ['Вложения с комиссией покупки', fmtAden(cap.cost)],
     ['Остаток капитала', fmtAden(cap.remainder)],
-    ['Выручка', fmtAden(c?.revenue)],
+    ['Чистая выручка', fmtAden(c?.revenue)],
+    ['Комиссии всего', fmtAden(c?.totalFees)],
   ];
   return (
     <div className="mt-3 space-y-2">
@@ -230,7 +245,7 @@ function CapitalResult({ cap, buyMissing, hasCapital, onApply }: { cap: ReturnTy
             <dd className="text-right">{v}</dd>
           </div>
         ))}
-        <dt className="text-muted">Потенциальная прибыль</dt>
+        <dt className="text-muted">Потенциальная чистая прибыль</dt>
         <dd className={cx('text-right text-[14px] font-semibold', signTone(c?.profit))} data-testid="cap-profit">
           {fmtAden(c?.profit, { plus: true })}
         </dd>
